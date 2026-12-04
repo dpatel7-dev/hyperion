@@ -7,6 +7,7 @@
 #   ./run_tests.sh all      every simulation + synthesis test
 #   ./run_tests.sh sim      simulation tests only
 #   ./run_tests.sh synth    synthesis tests only
+#   ./run_tests.sh list     the test list, for tools/lab.py
 #
 # HOW TO ADD A TEST
 #   Add ONE line to the TESTS list below. The counts, the menu
@@ -138,6 +139,17 @@ for entry in "${TESTS[@]}"; do
     [ "$T_TOP"    != "-" ] && SYN_TOTAL=$((SYN_TOTAL + 1))
 done
 ALL_TOTAL=$((SIM_TOTAL + SYN_TOTAL))
+
+# ./run_tests.sh list → every test, one per line: name|files|pass text|top
+# (no header, no tools needed; tools/lab.py reads this so the test list lives in one place)
+if [ "$1" == "list" ]; then
+    for entry in "${TESTS[@]}"; do
+        is_heading "$entry" && continue
+        parse_test "$entry"
+        printf '%s|%s|%s|%s\n' "$T_NAME" "$T_FILES" "$T_EXPECT" "$T_TOP"
+    done
+    exit 0
+fi
 
 section() {
     echo ""
@@ -355,7 +367,7 @@ case "$1" in
     synth) run_synth_tests;                print_results; exit $? ;;
     "")    ;;  # no argument → show the menu below
     *)     echo -e "\n  ${RED}Unknown option: $1${NC}"
-           echo -e "  ${DIM}  use: ./run_tests.sh [all | sim | synth]${NC}\n"
+           echo -e "  ${DIM}  use: ./run_tests.sh [all | sim | synth | list]${NC}\n"
            exit 1 ;;
 esac
 
