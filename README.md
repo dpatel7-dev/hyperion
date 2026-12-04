@@ -4,8 +4,7 @@
 ![Status](https://img.shields.io/badge/status-active-brightgreen)
 ![Age](https://img.shields.io/badge/built%20at%20age-12-purple)
 ![Gates](https://img.shields.io/badge/logic%20gates-664%2C775-orange)
-![Tests](https://img.shields.io/badge/tests-31%20passing-brightgreen)
-![Gates](https://img.shields.io/badge/logic%20gates-664%2C775-orange)
+![Tests](https://github.com/dpatel7-dev/hyperion/actions/workflows/tests.yml/badge.svg)
 
 > A fully functional 2-layer deep AI accelerator chip designed
 > from scratch in Verilog, Built at age 12 with way to much free time :)
@@ -34,9 +33,9 @@ of matrix multiply → bias → activation.
 | Total MAC operations | 512 (2 layers) |
 | Neural net layers | 2 stacked |
 | FPGA usage | ~56% of Arty A7 |
-| Simulation tests | 10 passing |
-| Synthesis tests | 7 passing |
-| Total tests | **17/17 passing** |
+| Simulation tests | 33 |
+| Synthesis tests | 28 |
+| Total tests | **61** (GitHub runs them all on every change) |
 
 ## Benchmark results
 
@@ -89,7 +88,7 @@ Hyperion Deep:   296,650 gates  (2 full layers)
 ## Key results
 
 - **296,650 logic gates** — verified by Yosys synthesis
-- **17/17 tests passing** — simulation and synthesis
+- **61 tests** — simulation and synthesis, run by GitHub on every change
 - **12,746×** faster than CPU at 64×64 matrix multiply
 - **512 MAC operations** per inference pass
 - **2 stacked layers** — same architecture as GPT, different scale
@@ -146,7 +145,8 @@ hyperion/
 │   └── hyperion_main_v2.ipynb
 ├── docs/                         # architecture documentation
 │   └── architecture.md
-├── run_tests.sh                  # master test suite (17 tests)
+├── run_tests.sh                  # master test suite (61 tests)
+├── tools/lab.py                  # the Lab: runs the tests for the website and writes a report
 └── README.md
 ```
 
@@ -155,7 +155,10 @@ hyperion/
 # install dependencies
 sudo apt-get install -y iverilog yosys
 
-# run all 17 tests (simulation + synthesis)
+# run all 61 tests (simulation + synthesis)
+./run_tests.sh all
+
+# or pick from a menu (one test at a time, just simulation, just synthesis...)
 ./run_tests.sh
 
 # run 2-layer deep inference directly
@@ -164,6 +167,14 @@ iverilog -o deep_test verilog/mac_unit.v verilog/relu_unit.v \
   verilog/hyperion_layer.v verilog/hyperion_deep.v \
   simulation/hyperion_deep_test.v && vvp deep_test
 ```
+
+## Test it without a Codespace
+
+The **Hyperion Lab** at https://djp7.pythonanywhere.com/hyperion/lab runs these
+same tests on GitHub's computers. Type the Lab key, pick **Every test** (or
+paste a new version of a file under **A change**), and press **Test it on
+GitHub**. A few minutes later the report shows up on the page, ready to copy.
+[docs/LAB.md](docs/LAB.md) explains how it works and how to set it up.
 
 ## Version history
 

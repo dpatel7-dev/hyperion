@@ -1,0 +1,95 @@
+# Hyperion Lab: the website's Lab page asks GitHub to run this (docs/LAB.md has the whole story).
+#
+#   1. "run"  gets the job (your pasted code) from the website, runs tools/lab.py and keeps the report.
+#             It never sees any secret, because it runs code someone pasted.
+#   2. "send" starts on a fresh machine, picks up the report, signs it with HYPERION_LAB_SECRET
+#             and sends it to the website. The secret itself never leaves GitHub: only a signature does.
+name: Lab
+run-name: Hyperion Lab run
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: The Lab job's id (the website makes it)
+        required: true
+      site:
+        description: The website that asked, like https://djp7.pythonanywhere.com
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check what the website sent
+        env:
+          JOB: ${{ inputs.job }}
+          SITE: ${{ inputs.site }}
+        run: |
+          [[ "$JOB" =~ ^[A-Za-z0-9_-]{20,64}$ ]] || { echo "That isn't a Lab job id."; exit 1; }
+          [[ "$SITE" =~ ^https://[a-z0-9-]+\.pythonanywhere\.com$ ]] || { echo "The site must look like https://NAME.pythonanywhere.com"; exit 1; }
+      - uses: actions/checkout@v4
+      - name: Install iverilog and yosys
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq iverilog yosys
+      - name: Get the job from the website
+        env:
+          JOB: ${{ inputs.job }}
+          SITE: ${{ inputs.site }}
+        run: curl -fsS --retry 3 --max-time 30 "$SITE/hyperion/lab/api/job/$JOB/input" -o "$RUNNER_TEMP/job.json"
+      - name: Run the tests
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 tools/lab.py "$RUNNER_TEMP/job.json" --out "$RUNNER_TEMP/report.json" --run-url "$RUN_URL"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab-report
+          path: ${{ runner.temp }}/report.json
+          retention-days: 3
+
+  send:
+    needs: run
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: lab-report
+          path: report
+      - name: Send the signed report to the website
+        env:
+          JOB: ${{ inputs.job }}
+          SITE: ${{ inputs.site }}
+          SECRET: ${{ secrets.HYPERION_LAB_SECRET }}
+          RUN_RESULT: ${{ needs.run.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, hmac, json, os, re, sys, urllib.error, urllib.request
+          job, site, secret = os.environ['JOB'], os.environ['SITE'], os.environ.get('SECRET', '')
+          if not re.fullmatch(r'[A-Za-z0-9_-]{20,64}', job) or not re.fullmatch(r'https://[a-z0-9-]+\.pythonanywhere\.com', site):
+              sys.exit('bad job id or site')
+          if not secret:
+              sys.exit('HYPERION_LAB_SECRET is missing: add it in the repo under Settings > Secrets and variables > Actions (docs/LAB.md)')
+          try:
+              with open('report/report.json', encoding='utf-8') as f:
+                  report = json.load(f)
+          except (OSError, ValueError):
+              report = {'id': job, 'ok': False, 'run_url': os.environ['RUN_URL'], 'results': [],
+                        'error': 'The test run stopped before it finished (GitHub says: %s). Open the GitHub run to see why.' % os.environ['RUN_RESULT'],
+                        'text': 'HYPERION LAB REPORT\nThe test run stopped before it finished (GitHub says: %s).\n%s\n' % (os.environ['RUN_RESULT'], os.environ['RUN_URL'])}
+          body = json.dumps(report).encode('utf-8')
+          sig = hmac.new(secret.encode(), job.encode() + b'\n' + body, hashlib.sha256).hexdigest()
+          req = urllib.request.Request('%s/hyperion/lab/api/job/%s/report' % (site, job), data=body, method='POST',
+                                       headers={'Content-Type': 'application/json', 'X-Lab-Signature': sig, 'User-Agent': 'hyperion-lab'})
+          try:
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  print('The website has the report:', r.status)
+          except urllib.error.HTTPError as e:
+              sys.exit('The website said %s: %s' % (e.code, e.read()[:300].decode('utf-8', 'replace')))
+          PY

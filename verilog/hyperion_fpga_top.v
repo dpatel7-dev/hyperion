@@ -58,6 +58,24 @@ module hyperion_fpga_top (
     localparam S_SEND_WAIT = 3;  // wait for TX done
     localparam S_DONE      = 4;
 
+    // ─────────────────────────────────────
+    // HYPERION LANGUAGE MODEL
+    // declared BEFORE the state machine uses lm_done / lm_next_token
+    // (Vivado rejects signals that are used before they are declared)
+    // ─────────────────────────────────────
+    wire        lm_start = (state == S_COMPUTE && work_counter == 1);
+    wire        lm_done;
+    wire [7:0]  lm_next_token;
+
+    hyperion_lm_fpga lm_inst (
+        .clk(CLK100MHZ),
+        .reset(reset || state == S_IDLE),
+        .start(lm_start),
+        .input_token(input_token),
+        .next_token(lm_next_token),
+        .done(lm_done)
+    );
+
     // LED status indicator
     assign led[0] = (state == S_IDLE);      // ready
     assign led[1] = (state == S_COMPUTE);   // thinking
@@ -121,22 +139,6 @@ module hyperion_fpga_top (
             endcase
         end
     end
-
-    // ─────────────────────────────────────
-    // HYPERION LANGUAGE MODEL
-    // ─────────────────────────────────────
-    wire        lm_start = (state == S_COMPUTE && work_counter == 1);
-    wire        lm_done;
-    wire [7:0]  lm_next_token;
-
-    hyperion_lm_fpga lm_inst (
-        .clk(CLK100MHZ),
-        .reset(reset || state == S_IDLE),
-        .start(lm_start),
-        .input_token(input_token),
-        .next_token(lm_next_token),
-        .done(lm_done)
-    );
 
 endmodule
 
