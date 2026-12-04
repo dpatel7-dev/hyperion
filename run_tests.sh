@@ -1,7 +1,27 @@
 #!/bin/bash
-# ─────────────────────────────────────────
-# HYPERION TEST SUITE — v1.2
-# ─────────────────────────────────────────
+# ═════════════════════════════════════════════════════
+# HYPERION TEST SUITE — v1.9
+#
+# Usage:
+#   ./run_tests.sh          menu
+#   ./run_tests.sh all      every simulation + synthesis test
+#   ./run_tests.sh sim      simulation tests only
+#   ./run_tests.sh synth    synthesis tests only
+#
+# HOW TO ADD A TEST
+#   Add ONE line to the TESTS list below. The counts, the menu
+#   and the single-module picker all update themselves.
+#
+#   "Name | files | text printed when it passes | synthesis top module"
+#
+#   files  every .v file the test needs, testbench last.
+#          Synthesis uses the same list minus the simulation/ files,
+#          so a missing dependency fails in both places, not just one.
+#   text   use - for a synthesis-only entry (no testbench)
+#   top    use - to skip synthesis for that entry
+#
+#   Lines that start with # are group headings.
+# ═════════════════════════════════════════════════════
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -16,9 +36,108 @@ NC='\033[0m'
 PASS=0; FAIL=0; SIM_PASS=0; SIM_FAIL=0; SYN_PASS=0; SYN_FAIL=0
 START_TIME=$(date +%s)
 
+# ── shared file groups ──
 BASE="verilog/mac_unit.v verilog/relu_unit.v verilog/bias_unit.v verilog/reduction_unit.v verilog/systolic_array_16x16.v"
 BASE32="verilog/mac_unit.v verilog/systolic_array_32x32.v verilog/reduction_unit_32x32.v"
-TRAINER="verilog/mac_unit.v verilog/relu_unit.v verilog/bias_unit.v verilog/reduction_unit.v verilog/systolic_array_16x16.v verilog/hyperion_layer.v verilog/gradient_unit.v verilog/weight_update_unit.v verilog/hyperion_trainer.v"
+ATTN="verilog/softmax_unit.v verilog/attention_unit.v"
+TRANSFORMER="verilog/layernorm_unit.v $ATTN verilog/ffn_unit.v verilog/transformer_block.v"
+GPT2="$TRANSFORMER verilog/transformer_deep.v verilog/transformer_gpt2_mini.v verilog/transformer_gpt2.v"
+
+# ═════════════════════════════════════════════════════
+# THE TEST LIST — the only place tests are defined
+# ═════════════════════════════════════════════════════
+TESTS=(
+"# Core compute"
+"MAC unit                      | verilog/mac_unit.v simulation/mac_unit_test.v | MAC unit working correctly | mac_unit"
+"SRAM                          | verilog/sram.v simulation/sram_test.v | Hyperion SRAM working | -"
+"Controller                    | verilog/controller.v simulation/controller_test.v | Hyperion controller test complete | -"
+"Systolic array 8x8            | verilog/mac_unit.v verilog/systolic_array_8x8.v simulation/systolic_8x8_test.v | 64 MAC units running in parallel | systolic_array_8x8"
+"Systolic array 16x16          | verilog/mac_unit.v verilog/systolic_array_16x16.v simulation/systolic_16x16_test.v | 256 MAC units running in parallel | systolic_array_16x16"
+"ReLU unit                     | verilog/relu_unit.v simulation/relu_test.v | Hyperion ReLU unit working | relu_unit"
+"Bias unit                     | verilog/bias_unit.v simulation/bias_test.v | Hyperion bias unit working | bias_unit"
+"Reduction unit 16x16          | verilog/reduction_unit.v simulation/reduction_test.v | Hyperion reduction unit working | reduction_unit"
+"Reduction unit 32x32          | verilog/reduction_unit_32x32.v | - | reduction_unit_32x32"
+"Full chip 8x8 pipeline        | verilog/mac_unit.v verilog/sram.v verilog/systolic_array_8x8.v verilog/controller.v verilog/hyperion_top_8x8.v simulation/hyperion_8x8_test.v | This is Hyperion v0.6 | hyperion_top_8x8"
+
+"# Neural network layers"
+"Complete neural net layer     | $BASE verilog/hyperion_layer.v simulation/hyperion_layer_test.v | mathematically complete | hyperion_layer"
+"Hyperion Deep — 2 layers      | $BASE verilog/hyperion_layer.v verilog/hyperion_deep.v simulation/hyperion_deep_test.v | Hyperion DEEP — 2 stacked layers complete | hyperion_deep"
+"Hyperion Deeper — 3 layers    | $BASE verilog/hyperion_layer.v verilog/hyperion_deeper.v simulation/hyperion_deeper_test.v | Hyperion DEEPER — 3 layers complete | hyperion_deeper"
+"32x32 layer — 1024 MACs       | $BASE32 verilog/hyperion_layer_32x32.v simulation/layer32_test.v | Hyperion 32x32 layer — 1024 MACs verified | hyperion_layer_32x32"
+
+"# Training"
+"Gradient unit                 | verilog/gradient_unit.v simulation/gradient_test.v | Hyperion gradient unit working | gradient_unit"
+"Weight update unit            | verilog/weight_update_unit.v simulation/weight_update_test.v | Hyperion weight update unit working | weight_update_unit"
+"FFN trainer                   | verilog/ffn_unit.v verilog/ffn_trainer.v simulation/ffn_trainer_test.v | Hyperion FFN trainer working | -"
+
+"# Transformer"
+"Softmax unit                  | verilog/softmax_unit.v simulation/softmax_test.v | Hyperion softmax unit working | softmax_unit"
+"Attention unit                | $ATTN simulation/attention_test.v | Hyperion attention unit working | attention_unit"
+"Multi-head attention          | verilog/multi_head_attention.v simulation/mha_test.v | Hyperion multi-head attention working | multi_head_attention"
+"LayerNorm unit                | verilog/layernorm_unit.v simulation/layernorm_test.v | Hyperion LayerNorm unit working | layernorm_unit"
+"FFN unit                      | verilog/ffn_unit.v simulation/ffn_test.v | Hyperion FFN unit working | ffn_unit"
+"Transformer block             | $TRANSFORMER simulation/transformer_test.v | Hyperion transformer block complete | transformer_block"
+"Transformer deep — 2 blocks   | $TRANSFORMER verilog/transformer_deep.v simulation/transformer_deep_test.v | Hyperion transformer deep complete | transformer_deep"
+"GPT-2 mini — 4 blocks         | $TRANSFORMER verilog/transformer_deep.v verilog/transformer_gpt2_mini.v simulation/gpt2_mini_test.v | Hyperion GPT-2 mini complete | -"
+"GPT-2 — 12 blocks             | $GPT2 simulation/gpt2_test.v | Hyperion GPT-2 complete | -"
+
+"# Language model"
+"Positional encoding           | verilog/positional_encoding.v simulation/pe_test.v | Hyperion positional encoding working | positional_encoding"
+"Embedding table               | verilog/embedding_table.v simulation/embedding_test.v | Hyperion embedding table working | embedding_table"
+"GPT-2 full pipeline           | verilog/positional_encoding.v $GPT2 verilog/hyperion_gpt2_full.v simulation/gpt2_full_test.v | Hyperion GPT-2 full pipeline complete | -"
+
+"# Hyperion's unique features"
+"BF16 units                    | verilog/bf16_mul.v verilog/bf16_add.v verilog/bf16_mac.v simulation/bf16_test.v | Hyperion BF16 units working | bf16_mac"
+"LoRA unit                     | verilog/lora_unit.v simulation/lora_test.v | Hyperion LoRA unit working | lora_unit"
+"Adaptive precision controller | verilog/adaptive_precision_ctrl.v simulation/adaptive_ctrl_test.v | Hyperion adaptive precision controller working | adaptive_precision_ctrl"
+
+"# FPGA board (Arty A7-35T)"
+"UART                          | verilog/uart.v simulation/uart_test.v | UART loopback works | uart"
+"FPGA top-level wrapper        | verilog/uart.v verilog/hyperion_fpga_top.v simulation/fpga_top_test.v | Hyperion FPGA core working | hyperion_fpga_top"
+)
+
+# ═════════════════════════════════════════════════════
+# HELPERS
+# ═════════════════════════════════════════════════════
+
+trim() {
+    local s="$1"
+    s="${s#"${s%%[![:space:]]*}"}"
+    s="${s%"${s##*[![:space:]]}"}"
+    printf '%s' "$s"
+}
+
+is_heading() { [[ "$1" == \#* ]]; }
+
+# split one TESTS line into T_NAME, T_FILES, T_EXPECT, T_TOP
+parse_test() {
+    local name files expect top
+    IFS='|' read -r name files expect top <<< "$1"
+    T_NAME=$(trim "$name")
+    T_FILES=$(trim "$files")
+    T_EXPECT=$(trim "$expect")
+    T_TOP=$(trim "$top")
+}
+
+# synthesis files = test files without the testbench
+synth_files() {
+    local f out=""
+    for f in $1; do
+        [[ "$f" == simulation/* ]] || out="$out $f"
+    done
+    printf '%s' "${out# }"
+}
+
+# ── count everything once, from the list ──
+SIM_TOTAL=0; SYN_TOTAL=0; MOD_TOTAL=0
+for entry in "${TESTS[@]}"; do
+    is_heading "$entry" && continue
+    parse_test "$entry"
+    MOD_TOTAL=$((MOD_TOTAL + 1))
+    [ "$T_EXPECT" != "-" ] && SIM_TOTAL=$((SIM_TOTAL + 1))
+    [ "$T_TOP"    != "-" ] && SYN_TOTAL=$((SYN_TOTAL + 1))
+done
+ALL_TOTAL=$((SIM_TOTAL + SYN_TOTAL))
 
 section() {
     echo ""
@@ -26,34 +145,137 @@ section() {
     echo -e "  ${DIM}$(printf '─%.0s' {1..50})${NC}"
 }
 
-run_test() {
-    local NAME=$1 CMD=$2 EXPECT=$3
-    printf "  %-40s" "$NAME"
-    OUTPUT=$(eval "$CMD" 2>&1)
-    if echo "$OUTPUT" | grep -q "$EXPECT"; then
-        echo -e "${GREEN}✓ pass${NC}"
-        PASS=$((PASS+1)); SIM_PASS=$((SIM_PASS+1))
-    else
-        echo -e "${RED}✗ fail${NC}"
-        echo -e "  ${DIM}  expected: $EXPECT${NC}"
-        FAIL=$((FAIL+1)); SIM_FAIL=$((SIM_FAIL+1))
+# group headings are printed only when a test in that group runs
+PENDING_HEADING=""
+flush_heading() {
+    if [ -n "$PENDING_HEADING" ]; then
+        echo ""
+        echo -e "  ${DIM}${PENDING_HEADING#\# }${NC}"
+        PENDING_HEADING=""
     fi
 }
 
+# print a test name padded to a fixed width
+# (counts characters, not bytes, so names with "—" still line up)
+print_name() {
+    local name="$1" width=44
+    local pad=$((width - ${#name}))
+    [ $pad -lt 1 ] && pad=1
+    printf "  %s%*s" "$name" "$pad" ""
+}
+
+show_lines() {   # print a few lines of output, dimmed, to help debugging
+    local line
+    while IFS= read -r line; do
+        printf "  ${DIM}      %s${NC}\n" "$line"
+    done
+}
+
+# ═════════════════════════════════════════════════════
+# RUNNERS
+# ═════════════════════════════════════════════════════
+
+# simulation: compile, run, look for the pass text.
+# Also fails if the testbench printed ✗ or Timeout, because some
+# testbenches print their final "working!" line even after a check failed.
+run_test() {
+    local NAME=$1 FILES=$2 EXPECT=$3 ID=$4
+    local BIN="/tmp/hyperion_sim_$ID"
+    local OUTPUT
+    print_name "$NAME"
+    OUTPUT=$(iverilog -o "$BIN" $FILES 2>&1 && vvp "$BIN" 2>&1)
+    if echo "$OUTPUT" | grep -qF -- "$EXPECT" && ! echo "$OUTPUT" | grep -qE "✗|^Timeout"; then
+        echo -e "${GREEN}✓ pass${NC}"
+        PASS=$((PASS + 1)); SIM_PASS=$((SIM_PASS + 1))
+    else
+        echo -e "${RED}✗ fail${NC}"
+        if ! echo "$OUTPUT" | grep -qF -- "$EXPECT"; then
+            echo -e "  ${DIM}      expected: $EXPECT${NC}"
+        fi
+        echo "$OUTPUT" | grep -E "error|Error|ERROR|✗|^Timeout" | head -3 | show_lines
+        FAIL=$((FAIL + 1)); SIM_FAIL=$((SIM_FAIL + 1))
+    fi
+}
+
+# synthesis: yosys must finish and report a cell count
 run_synth() {
     local NAME=$1 TOP=$2 FILES=$3
-    printf "  %-40s" "$NAME"
+    local OUTPUT CELLS
+    print_name "$NAME"
     OUTPUT=$(yosys -p "read_verilog $FILES
 synth -top $TOP
 stat" 2>&1)
-    local CELLS=$(echo "$OUTPUT" | grep "Number of cells:" | tail -1 | awk '{print $NF}')
+    # old yosys prints "Number of cells: N", newer prints "N cells"
+    CELLS=$(echo "$OUTPUT" | awk '/Number of cells:/ {n=$NF} /^ *[0-9]+ +cells *$/ {n=$1} END {print n}')
     if [ -n "$CELLS" ]; then
         echo -e "${GREEN}✓ pass${NC}  ${DIM}${CELLS} gates${NC}"
-        PASS=$((PASS+1)); SYN_PASS=$((SYN_PASS+1))
+        PASS=$((PASS + 1)); SYN_PASS=$((SYN_PASS + 1))
     else
         echo -e "${RED}✗ fail${NC}"
-        FAIL=$((FAIL+1)); SYN_FAIL=$((SYN_FAIL+1))
+        echo "$OUTPUT" | grep -E "ERROR|error" | head -3 | show_lines
+        FAIL=$((FAIL + 1)); SYN_FAIL=$((SYN_FAIL + 1))
     fi
+}
+
+run_sim_tests() {
+    section "Simulation tests — $SIM_TOTAL total"
+    local entry id=0
+    PENDING_HEADING=""
+    for entry in "${TESTS[@]}"; do
+        if is_heading "$entry"; then PENDING_HEADING="$entry"; continue; fi
+        id=$((id + 1))
+        parse_test "$entry"
+        [ "$T_EXPECT" == "-" ] && continue
+        flush_heading
+        run_test "$T_NAME" "$T_FILES" "$T_EXPECT" "$id"
+    done
+}
+
+run_synth_tests() {
+    section "Hardware synthesis tests — $SYN_TOTAL total"
+    local entry
+    PENDING_HEADING=""
+    for entry in "${TESTS[@]}"; do
+        if is_heading "$entry"; then PENDING_HEADING="$entry"; continue; fi
+        parse_test "$entry"
+        [ "$T_TOP" == "-" ] && continue
+        flush_heading
+        run_synth "$T_NAME" "$T_TOP" "$(synth_files "$T_FILES")"
+    done
+}
+
+# run simulation and/or synthesis for module number $1
+run_single() {
+    local want=$1 entry id=0
+    for entry in "${TESTS[@]}"; do
+        is_heading "$entry" && continue
+        id=$((id + 1))
+        if [ "$id" -eq "$want" ]; then
+            parse_test "$entry"
+            section "Single module test — $T_NAME"
+            [ "$T_EXPECT" != "-" ] && run_test  "Simulation" "$T_FILES" "$T_EXPECT" "$id"
+            [ "$T_TOP"    != "-" ] && run_synth "Synthesis"  "$T_TOP" "$(synth_files "$T_FILES")"
+            return 0
+        fi
+    done
+    return 1
+}
+
+show_module_menu() {
+    local entry id=0
+    echo ""
+    echo -e "  ${WHITE}${BOLD}Select module:${NC}"
+    for entry in "${TESTS[@]}"; do
+        if is_heading "$entry"; then
+            echo ""
+            echo -e "  ${DIM}${entry#\# }${NC}"
+            continue
+        fi
+        id=$((id + 1))
+        parse_test "$entry"
+        printf "  ${CYAN}[%2d]${NC}  %s\n" "$id" "$T_NAME"
+    done
+    echo ""
 }
 
 print_results() {
@@ -69,139 +291,22 @@ print_results() {
         echo -e "  ${RED}${BOLD}  ✗  $FAIL of $TOTAL tests failed${NC}"
     fi
     echo ""
-    [ $((SIM_PASS+SIM_FAIL)) -gt 0 ] && echo -e "  ${DIM}  Simulation   ${NC}${GREEN}$SIM_PASS passed${NC}  ${DIM}/  ${NC}${RED}$SIM_FAIL failed${NC}"
-    [ $((SYN_PASS+SYN_FAIL)) -gt 0 ] && echo -e "  ${DIM}  Synthesis    ${NC}${GREEN}$SYN_PASS passed${NC}  ${DIM}/  ${NC}${RED}$SYN_FAIL failed${NC}"
+    [ $((SIM_PASS + SIM_FAIL)) -gt 0 ] && echo -e "  ${DIM}  Simulation   ${NC}${GREEN}$SIM_PASS passed${NC}  ${DIM}/  ${NC}${RED}$SIM_FAIL failed${NC}"
+    [ $((SYN_PASS + SYN_FAIL)) -gt 0 ] && echo -e "  ${DIM}  Synthesis    ${NC}${GREEN}$SYN_PASS passed${NC}  ${DIM}/  ${NC}${RED}$SYN_FAIL failed${NC}"
     echo -e "  ${DIM}  Time         ${NC}${WHITE}${ELAPSED}s${NC}"
     echo ""
     echo -e "  ${DIM}$(printf '─%.0s' {1..60})${NC}"
-    echo -e "  ${DIM}  Hyperion v1.8  ·  LoRA  ·  adaptive precision  ·  BF16  ·  30 tests${NC}"
+    echo -e "  ${DIM}  Hyperion v1.9  ·  $SIM_TOTAL sim / $SYN_TOTAL synth  ·  MHA · LoRA · BF16 · FPGA${NC}"
     echo -e "  ${DIM}$(printf '─%.0s' {1..60})${NC}"
     echo ""
+    # exit code 1 when anything failed, so scripts and CI can tell
+    [ $FAIL -eq 0 ]
 }
 
-run_sim_tests() {
-    section "Simulation tests"
-    run_test "MAC unit" \
-        "iverilog -o /tmp/t1 verilog/mac_unit.v simulation/mac_unit_test.v && vvp /tmp/t1" \
-        "MAC unit working correctly"
-    run_test "SRAM" \
-        "iverilog -o /tmp/t2 verilog/sram.v simulation/sram_test.v && vvp /tmp/t2" \
-        "Hyperion SRAM working"
-    run_test "Controller" \
-        "iverilog -o /tmp/t3 verilog/controller.v simulation/controller_test.v && vvp /tmp/t3" \
-        "Hyperion controller test complete"
-    run_test "Systolic array 8x8" \
-        "iverilog -o /tmp/t4 verilog/mac_unit.v verilog/systolic_array_8x8.v simulation/systolic_8x8_test.v && vvp /tmp/t4" \
-        "64 MAC units running in parallel"
-    run_test "Systolic array 16x16" \
-        "iverilog -o /tmp/t5 verilog/mac_unit.v verilog/systolic_array_16x16.v simulation/systolic_16x16_test.v && vvp /tmp/t5" \
-        "256 MAC units running in parallel"
-    run_test "ReLU unit" \
-        "iverilog -o /tmp/t6 verilog/relu_unit.v simulation/relu_test.v && vvp /tmp/t6" \
-        "Hyperion ReLU unit working"
-    run_test "Bias unit" \
-        "iverilog -o /tmp/t7 verilog/bias_unit.v simulation/bias_test.v && vvp /tmp/t7" \
-        "Hyperion bias unit working"
-    run_test "Reduction unit" \
-        "iverilog -o /tmp/t8 verilog/reduction_unit.v simulation/reduction_test.v && vvp /tmp/t8" \
-        "Hyperion reduction unit working"
-    run_test "Full chip 8x8 pipeline" \
-        "iverilog -o /tmp/t9 verilog/mac_unit.v verilog/sram.v verilog/systolic_array_8x8.v verilog/controller.v verilog/hyperion_top_8x8.v simulation/hyperion_8x8_test.v && vvp /tmp/t9" \
-        "This is Hyperion v0.6"
-    run_test "Complete neural net layer" \
-        "iverilog -o /tmp/t10 $BASE verilog/hyperion_layer.v simulation/hyperion_layer_test.v && vvp /tmp/t10" \
-        "mathematically complete"
-    run_test "2 stacked layers — Hyperion Deep" \
-        "iverilog -o /tmp/t11 $BASE verilog/hyperion_layer.v verilog/hyperion_deep.v simulation/hyperion_deep_test.v && vvp /tmp/t11" \
-        "Hyperion DEEP — 2 stacked layers complete"
-    run_test "3 stacked layers — Hyperion Deeper" \
-        "iverilog -o /tmp/t12 $BASE verilog/hyperion_layer.v verilog/hyperion_deeper.v simulation/hyperion_deeper_test.v && vvp /tmp/t12" \
-        "Hyperion DEEPER — 3 layers complete"
-    run_test "Gradient unit" \
-        "iverilog -o /tmp/t13 verilog/gradient_unit.v simulation/gradient_test.v && vvp /tmp/t13" \
-        "Hyperion gradient unit working"
-    run_test "Weight update unit" \
-        "iverilog -o /tmp/t14 verilog/weight_update_unit.v simulation/weight_update_test.v && vvp /tmp/t14" \
-        "Hyperion weight update unit working"
-    run_test "Attention unit" \
-        "iverilog -o /tmp/t15 verilog/softmax_unit.v verilog/attention_unit.v simulation/attention_test.v && vvp /tmp/t15" \
-        "Hyperion attention unit working"
-    run_test "LayerNorm unit" \
-        "iverilog -o /tmp/t_ln verilog/layernorm_unit.v simulation/layernorm_test.v && vvp /tmp/t_ln" \
-        "Hyperion LayerNorm unit working"
-    run_test "FFN unit" \
-        "iverilog -o /tmp/t_ffn verilog/ffn_unit.v simulation/ffn_test.v && vvp /tmp/t_ffn" \
-        "Hyperion FFN unit working"
-    run_test "GPT-2 full pipeline" \
-        "iverilog -o /tmp/t_gpt2fp verilog/positional_encoding.v verilog/layernorm_unit.v verilog/softmax_unit.v verilog/attention_unit.v verilog/ffn_unit.v verilog/transformer_block.v verilog/transformer_deep.v verilog/transformer_gpt2_mini.v verilog/transformer_gpt2.v verilog/hyperion_gpt2_full.v simulation/gpt2_full_test.v && vvp /tmp/t_gpt2fp" \
-        "Hyperion GPT-2 full pipeline complete"
-    run_test "Embedding table" \
-        "iverilog -o /tmp/t_emb verilog/embedding_table.v simulation/embedding_test.v && vvp /tmp/t_emb" \
-        "Hyperion embedding table working"
-    run_test "Softmax unit" \
-        "iverilog -o /tmp/t_sm verilog/softmax_unit.v simulation/softmax_test.v && vvp /tmp/t_sm" \
-        "Hyperion softmax unit working"
-    run_test "Positional encoding" \
-        "iverilog -o /tmp/t_pe verilog/positional_encoding.v simulation/pe_test.v && vvp /tmp/t_pe" \
-        "Hyperion positional encoding working"
-    run_test "GPT-2 — 12 blocks" \
-        "iverilog -o /tmp/t_gpt2full verilog/layernorm_unit.v verilog/softmax_unit.v verilog/attention_unit.v verilog/ffn_unit.v verilog/transformer_block.v verilog/transformer_deep.v verilog/transformer_gpt2_mini.v verilog/transformer_gpt2.v simulation/gpt2_test.v && vvp /tmp/t_gpt2full" \
-        "Hyperion GPT-2 complete"
-    run_test "GPT-2 mini — 4 blocks" \
-        "iverilog -o /tmp/t_gpt2 verilog/layernorm_unit.v verilog/softmax_unit.v verilog/attention_unit.v verilog/ffn_unit.v verilog/transformer_block.v verilog/transformer_deep.v verilog/transformer_gpt2_mini.v simulation/gpt2_mini_test.v && vvp /tmp/t_gpt2" \
-        "Hyperion GPT-2 mini complete"
-    run_test "Transformer deep — 2 blocks" \
-        "iverilog -o /tmp/t_td verilog/layernorm_unit.v verilog/softmax_unit.v verilog/attention_unit.v verilog/ffn_unit.v verilog/transformer_block.v verilog/transformer_deep.v simulation/transformer_deep_test.v && vvp /tmp/t_td" \
-        "Hyperion transformer deep complete"
-    run_test "Transformer block" \
-        "iverilog -o /tmp/t_tb verilog/layernorm_unit.v verilog/softmax_unit.v verilog/attention_unit.v verilog/ffn_unit.v verilog/transformer_block.v simulation/transformer_test.v && vvp /tmp/t_tb" \
-        "Hyperion transformer block complete"
-    run_test "LoRA unit" \
-        "iverilog -o /tmp/t_lora verilog/lora_unit.v simulation/lora_test.v && vvp /tmp/t_lora" \
-        "Hyperion LoRA unit working"
-    run_test "Adaptive precision controller" \
-        "iverilog -o /tmp/t_apc verilog/adaptive_precision_ctrl.v simulation/adaptive_ctrl_test.v && vvp /tmp/t_apc" \
-        "Hyperion adaptive precision controller working"
-    run_test "BF16 units" \
-        "iverilog -o /tmp/t_bf16 verilog/bf16_mul.v verilog/bf16_add.v verilog/bf16_mac.v simulation/bf16_test.v && vvp /tmp/t_bf16" \
-        "Hyperion BF16 units working"
-    run_test "FFN trainer" \
-        "iverilog -o /tmp/t_ffnt verilog/ffn_unit.v verilog/ffn_trainer.v simulation/ffn_trainer_test.v && vvp /tmp/t_ffnt" \
-        "Hyperion FFN trainer working"
-    run_test "32x32 layer — 1024 MACs" \
-        "iverilog -o /tmp/t16 $BASE32 verilog/hyperion_layer_32x32.v simulation/layer32_test.v && vvp /tmp/t16" \
-        "Hyperion 32x32 layer — 1024 MACs verified"
-}
-
-run_synth_tests() {
-    section "Hardware synthesis tests"
-    run_synth "MAC unit"                "mac_unit"               "verilog/mac_unit.v"
-    run_synth "ReLU unit"               "relu_unit"              "verilog/relu_unit.v"
-    run_synth "Bias unit"               "bias_unit"              "verilog/bias_unit.v"
-    run_synth "Gradient unit"           "gradient_unit"          "verilog/gradient_unit.v"
-    run_synth "Attention unit"          "attention_unit"         "verilog/attention_unit.v"
-    run_synth "Reduction unit 16x16"    "reduction_unit"         "verilog/reduction_unit.v"
-    run_synth "Reduction unit 32x32"    "reduction_unit_32x32"   "verilog/reduction_unit_32x32.v"
-    run_synth "Systolic array 16x16"    "systolic_array_16x16"   "verilog/mac_unit.v verilog/systolic_array_16x16.v"
-    run_synth "Full chip 8x8 pipeline"  "hyperion_top_8x8"       "verilog/mac_unit.v verilog/sram.v verilog/controller.v verilog/systolic_array_8x8.v verilog/hyperion_top_8x8.v"
-    run_synth "Complete layer v1.0"     "hyperion_layer"         "$BASE verilog/hyperion_layer.v"
-    run_synth "Hyperion Deep — 2 layers" "hyperion_deep"         "$BASE verilog/hyperion_layer.v verilog/hyperion_deep.v"
-    run_synth "Hyperion Deeper — 3 layers" "hyperion_deeper"     "$BASE verilog/hyperion_layer.v verilog/hyperion_deeper.v"
-    run_synth "LayerNorm unit" \
-        "layernorm_unit" "verilog/layernorm_unit.v"
-    run_synth "FFN unit" \
-        "ffn_unit" "verilog/ffn_unit.v"
-    run_synth "Transformer deep — 2 blocks" \
-        "transformer_deep" \
-        "verilog/layernorm_unit.v verilog/attention_unit.v verilog/ffn_unit.v verilog/transformer_block.v verilog/transformer_deep.v"
-    run_synth "Transformer block" \
-        "transformer_block" \
-        "verilog/layernorm_unit.v verilog/attention_unit.v verilog/ffn_unit.v verilog/transformer_block.v"
-    run_synth "32x32 layer — 1024 MACs" "hyperion_layer_32x32"   "$BASE32 verilog/hyperion_layer_32x32.v"
-}
-
-# ── header ──
-clear
+# ═════════════════════════════════════════════════════
+# HEADER
+# ═════════════════════════════════════════════════════
+[ -t 1 ] && clear
 echo ""
 echo -e "${PURPLE}${BOLD}"
 echo "  ██╗  ██╗██╗   ██╗██████╗ ███████╗██████╗ ██╗ ██████╗ ███╗   ██╗"
@@ -211,14 +316,15 @@ echo "  ██╔══██║  ╚██╔╝  ██╔═══╝ ██�
 echo "  ██║  ██║   ██║   ██║     ███████╗██║  ██║██║╚██████╔╝██║ ╚████║"
 echo "  ╚═╝  ╚═╝   ╚═╝   ╚═╝     ╚══════╝╚═╝  ╚═╝╚═╝ ╚═════╝ ╚═╝  ╚═══╝"
 echo -e "${NC}"
-echo -e "  ${DIM}AI Accelerator Chip  ·  Test Suite v1.2  ·  $(date '+%Y-%m-%d %H:%M')${NC}"
+echo -e "  ${DIM}AI Accelerator Chip  ·  Test Suite v1.9  ·  $(date '+%Y-%m-%d %H:%M')${NC}"
 echo ""
 echo -e "  ${DIM}$(printf '═%.0s' {1..60})${NC}"
-echo -e "  ${WHITE}${BOLD}  Modules: 27   embedding table   token to vector${NC}"
+echo -e "  ${WHITE}${BOLD}  Modules: $MOD_TOTAL   ·   $SIM_TOTAL simulation   ·   $SYN_TOTAL synthesis${NC}"
 echo -e "  ${DIM}$(printf '═%.0s' {1..60})${NC}"
 
-# ── auto-install required tools ──
-# collect what's missing first
+# ═════════════════════════════════════════════════════
+# AUTO-INSTALL REQUIRED TOOLS
+# ═════════════════════════════════════════════════════
 MISSING=""
 command -v iverilog &> /dev/null || MISSING="$MISSING iverilog"
 command -v yosys    &> /dev/null || MISSING="$MISSING yosys"
@@ -226,11 +332,9 @@ command -v yosys    &> /dev/null || MISSING="$MISSING yosys"
 if [ -n "$MISSING" ]; then
     echo -e "\n  ${YELLOW}⚠  installing:${NC}${WHITE}${MISSING}${NC}"
     echo -e "  ${DIM}  refreshing package lists (first run only)...${NC}"
-    # update package lists once — fresh Codespaces have stale lists
+    # fresh Codespaces have stale package lists, so update first
     sudo apt-get update -qq
-    # install everything that was missing in one go
     sudo apt-get install -y -qq $MISSING
-    # verify the install actually worked
     STILL_MISSING=""
     command -v iverilog &> /dev/null || STILL_MISSING="$STILL_MISSING iverilog"
     command -v yosys    &> /dev/null || STILL_MISSING="$STILL_MISSING yosys"
@@ -242,17 +346,29 @@ if [ -n "$MISSING" ]; then
     echo -e "  ${GREEN}✓  tools installed${NC}"
 fi
 
-if [ "$1" == "all" ];   then run_sim_tests; run_synth_tests; print_results; exit 0; fi
-if [ "$1" == "sim" ];   then run_sim_tests;  print_results; exit 0; fi
-if [ "$1" == "synth" ]; then run_synth_tests; print_results; exit 0; fi
+# ═════════════════════════════════════════════════════
+# COMMAND-LINE MODES
+# ═════════════════════════════════════════════════════
+case "$1" in
+    all)   run_sim_tests; run_synth_tests; print_results; exit $? ;;
+    sim)   run_sim_tests;                  print_results; exit $? ;;
+    synth) run_synth_tests;                print_results; exit $? ;;
+    "")    ;;  # no argument → show the menu below
+    *)     echo -e "\n  ${RED}Unknown option: $1${NC}"
+           echo -e "  ${DIM}  use: ./run_tests.sh [all | sim | synth]${NC}\n"
+           exit 1 ;;
+esac
 
+# ═════════════════════════════════════════════════════
+# MENU
+# ═════════════════════════════════════════════════════
 echo ""
 echo -e "  ${WHITE}${BOLD}Select tests to run:${NC}"
 echo ""
-echo -e "  ${CYAN}[1]${NC}  ${WHITE}All tests${NC}             ${DIM}29 tests — simulation + synthesis${NC}"
-echo -e "  ${CYAN}[2]${NC}  ${WHITE}Simulation only${NC}       ${DIM}16 tests — verify correct output${NC}"
-echo -e "  ${CYAN}[3]${NC}  ${WHITE}Synthesis only${NC}        ${DIM}13 tests — verify gate counts${NC}"
-echo -e "  ${CYAN}[4]${NC}  ${WHITE}Single module${NC}         ${DIM}pick one module to test${NC}"
+echo -e "  ${CYAN}[1]${NC}  ${WHITE}All tests${NC}        ${DIM}$ALL_TOTAL tests — simulation + synthesis${NC}"
+echo -e "  ${CYAN}[2]${NC}  ${WHITE}Simulation only${NC}  ${DIM}$SIM_TOTAL tests — verify correct output${NC}"
+echo -e "  ${CYAN}[3]${NC}  ${WHITE}Synthesis only${NC}   ${DIM}$SYN_TOTAL tests — verify gate counts${NC}"
+echo -e "  ${CYAN}[4]${NC}  ${WHITE}Single module${NC}    ${DIM}pick one of $MOD_TOTAL modules${NC}"
 echo ""
 echo -e "  ${DIM}$(printf '─%.0s' {1..60})${NC}"
 echo ""
@@ -264,100 +380,13 @@ case $CHOICE in
     2) run_sim_tests ;;
     3) run_synth_tests ;;
     4)
-        echo ""
-        echo -e "  ${WHITE}${BOLD}Select module:${NC}"
-        echo ""
-        echo -e "  ${CYAN}[ 1]${NC}  MAC unit"
-        echo -e "  ${CYAN}[ 2]${NC}  SRAM"
-        echo -e "  ${CYAN}[ 3]${NC}  Controller"
-        echo -e "  ${CYAN}[ 4]${NC}  Systolic array 8x8"
-        echo -e "  ${CYAN}[ 5]${NC}  Systolic array 16x16"
-        echo -e "  ${CYAN}[ 6]${NC}  ReLU unit"
-        echo -e "  ${CYAN}[ 7]${NC}  Bias unit"
-        echo -e "  ${CYAN}[ 8]${NC}  Reduction unit"
-        echo -e "  ${CYAN}[ 9]${NC}  Full chip 8x8 pipeline"
-        echo -e "  ${CYAN}[10]${NC}  Complete neural net layer v1.0"
-        echo -e "  ${CYAN}[11]${NC}  Hyperion Deep — 2 layers"
-        echo -e "  ${CYAN}[12]${NC}  Hyperion Deeper — 3 layers"
-        echo -e "  ${CYAN}[13]${NC}  Gradient unit"
-        echo -e "  ${CYAN}[14]${NC}  Weight update unit"
-        echo -e "  ${CYAN}[15]${NC}  Attention unit"
-        echo -e "  ${CYAN}[16]${NC}  32x32 layer — 1024 MACs"
-        echo ""
+        show_module_menu
         printf "  ${CYAN}›${NC} "
         read -r MOD
-        section "Single module test"
-        case $MOD in
-            1)  run_test "MAC unit" \
-                    "iverilog -o /tmp/t1 verilog/mac_unit.v simulation/mac_unit_test.v && vvp /tmp/t1" \
-                    "MAC unit working correctly"
-                run_synth "MAC unit" "mac_unit" "verilog/mac_unit.v" ;;
-            2)  run_test "SRAM" \
-                    "iverilog -o /tmp/t2 verilog/sram.v simulation/sram_test.v && vvp /tmp/t2" \
-                    "Hyperion SRAM working" ;;
-            3)  run_test "Controller" \
-                    "iverilog -o /tmp/t3 verilog/controller.v simulation/controller_test.v && vvp /tmp/t3" \
-                    "Hyperion controller test complete" ;;
-            4)  run_test "Systolic array 8x8" \
-                    "iverilog -o /tmp/t4 verilog/mac_unit.v verilog/systolic_array_8x8.v simulation/systolic_8x8_test.v && vvp /tmp/t4" \
-                    "64 MAC units running in parallel"
-                run_synth "Systolic array 8x8" "systolic_array_8x8" \
-                    "verilog/mac_unit.v verilog/systolic_array_8x8.v" ;;
-            5)  run_test "Systolic array 16x16" \
-                    "iverilog -o /tmp/t5 verilog/mac_unit.v verilog/systolic_array_16x16.v simulation/systolic_16x16_test.v && vvp /tmp/t5" \
-                    "256 MAC units running in parallel"
-                run_synth "Systolic array 16x16" "systolic_array_16x16" \
-                    "verilog/mac_unit.v verilog/systolic_array_16x16.v" ;;
-            6)  run_test "ReLU unit" \
-                    "iverilog -o /tmp/t6 verilog/relu_unit.v simulation/relu_test.v && vvp /tmp/t6" \
-                    "Hyperion ReLU unit working"
-                run_synth "ReLU unit" "relu_unit" "verilog/relu_unit.v" ;;
-            7)  run_test "Bias unit" \
-                    "iverilog -o /tmp/t7 verilog/bias_unit.v simulation/bias_test.v && vvp /tmp/t7" \
-                    "Hyperion bias unit working"
-                run_synth "Bias unit" "bias_unit" "verilog/bias_unit.v" ;;
-            8)  run_test "Reduction unit" \
-                    "iverilog -o /tmp/t8 verilog/reduction_unit.v simulation/reduction_test.v && vvp /tmp/t8" \
-                    "Hyperion reduction unit working"
-                run_synth "Reduction unit" "reduction_unit" "verilog/reduction_unit.v" ;;
-            9)  run_test "Full chip 8x8 pipeline" \
-                    "iverilog -o /tmp/t9 verilog/mac_unit.v verilog/sram.v verilog/systolic_array_8x8.v verilog/controller.v verilog/hyperion_top_8x8.v simulation/hyperion_8x8_test.v && vvp /tmp/t9" \
-                    "This is Hyperion v0.6"
-                run_synth "Full chip 8x8" "hyperion_top_8x8" \
-                    "verilog/mac_unit.v verilog/sram.v verilog/controller.v verilog/systolic_array_8x8.v verilog/hyperion_top_8x8.v" ;;
-            10) run_test "Complete neural net layer" \
-                    "iverilog -o /tmp/t10 $BASE verilog/hyperion_layer.v simulation/hyperion_layer_test.v && vvp /tmp/t10" \
-                    "mathematically complete"
-                run_synth "Complete layer v1.0" "hyperion_layer" \
-                    "$BASE verilog/hyperion_layer.v" ;;
-            11) run_test "2 stacked layers" \
-                    "iverilog -o /tmp/t11 $BASE verilog/hyperion_layer.v verilog/hyperion_deep.v simulation/hyperion_deep_test.v && vvp /tmp/t11" \
-                    "Hyperion DEEP — 2 stacked layers complete"
-                run_synth "Hyperion Deep" "hyperion_deep" \
-                    "$BASE verilog/hyperion_layer.v verilog/hyperion_deep.v" ;;
-            12) run_test "3 stacked layers" \
-                    "iverilog -o /tmp/t12 $BASE verilog/hyperion_layer.v verilog/hyperion_deeper.v simulation/hyperion_deeper_test.v && vvp /tmp/t12" \
-                    "Hyperion DEEPER — 3 layers complete"
-                run_synth "Hyperion Deeper" "hyperion_deeper" \
-                    "$BASE verilog/hyperion_layer.v verilog/hyperion_deeper.v" ;;
-            13) run_test "Gradient unit" \
-                    "iverilog -o /tmp/t13 verilog/gradient_unit.v simulation/gradient_test.v && vvp /tmp/t13" \
-                    "Hyperion gradient unit working"
-                run_synth "Gradient unit" "gradient_unit" "verilog/gradient_unit.v" ;;
-            14) run_test "Weight update unit" \
-                    "iverilog -o /tmp/t14 verilog/weight_update_unit.v simulation/weight_update_test.v && vvp /tmp/t14" \
-                    "Hyperion weight update unit working" ;;
-            15) run_test "Attention unit" \
-                    "iverilog -o /tmp/t15 verilog/softmax_unit.v verilog/attention_unit.v simulation/attention_test.v && vvp /tmp/t15" \
-                    "Hyperion attention unit working"
-                run_synth "Attention unit" "attention_unit" "verilog/attention_unit.v" ;;
-            16) run_test "32x32 layer — 1024 MACs" \
-                    "iverilog -o /tmp/t16 $BASE32 verilog/hyperion_layer_32x32.v simulation/layer32_test.v && vvp /tmp/t16" \
-                    "Hyperion 32x32 layer — 1024 MACs verified"
-                run_synth "32x32 layer" "hyperion_layer_32x32" \
-                    "$BASE32 verilog/hyperion_layer_32x32.v" ;;
-            *) echo -e "\n  ${RED}Invalid selection${NC}" ;;
-        esac ;;
+        if ! [[ "$MOD" =~ ^[0-9]+$ ]] || ! run_single "$MOD"; then
+            echo -e "\n  ${RED}Invalid selection${NC}"
+            exit 1
+        fi ;;
     *) echo -e "\n  ${RED}Invalid selection${NC}"; exit 1 ;;
 esac
 
