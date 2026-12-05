@@ -1,19 +1,41 @@
 # The Hyperion Lab
 
-Test Hyperion from a web page instead of a Codespace:
+Work on Hyperion from a web page instead of a Codespace:
 **https://djp7.pythonanywhere.com/hyperion/lab**
 
-You can:
+It's a little computer for the chip, on the same paper as the DiceOS page (day or night):
 
-- **Run every test**, on the chip exactly as it is on GitHub.
-- **Test a change**: load a file (say `verilog/attention_unit.v`), change it, and the Lab runs only the
-  tests that use that file (or all of them, if you tick the box).
-- **Test new code**: paste a part that isn't in Hyperion yet (and a testbench for it, if you have one).
-  The Lab checks it compiles, checks it turns into gates, and runs your testbench.
+- **Files** on the left: every file in this repository, straight from GitHub. Click one to open it.
+- **The editor** in the middle, with tabs and colours for Verilog. Files in `verilog/` and `simulation/`
+  can be changed (the rest are read only). Your changes stay in your browser until you run or save them.
+  **Ctrl + Enter** runs the tests that use the file you're in.
+- **The terminal** underneath. While GitHub works, every test shows up there the moment it finishes,
+  from both GitHub computers (the tests, and the board check).
+- **Tests, Report, Board and Waves**: panels next to the terminal. Tests lists all 63 with how they did
+  last time, and a ▶ to run any one. Report has **Copy report for Claude**.
 
-A few minutes later the report shows up on the page. Press **Copy report for Claude** and paste it into
-the chat: it says what passed, what failed, the error lines, the signals when it stopped, and what you
-changed.
+## Terminal commands
+
+| Type | What it does |
+| --- | --- |
+| `test` | run the tests your changes use (every test if you haven't changed anything) |
+| `test all` | every test, with your changes in place |
+| `test attention`, `test bf16 uart` | the tests whose names match |
+| `test file` | the tests that use the file you have open |
+| `board` | the board check on its own: does it fit on a Tang Nano 20K, how fast, and the bitstream |
+| `ls verilog`, `tree`, `cat mac_unit.v`, `open attention_unit` | look around |
+| `new verilog/my_unit.v` | start a new file (a testbench goes in `simulation/`) |
+| `changes`, `diff`, `undo <file>` | what you changed, line by line, or throw it away |
+| `tests`, `report`, `copy`, `runs`, `run 2` | the test list, the last report, copy it, your earlier runs |
+| `save My title` | a change that passed every test becomes a pull request |
+| `set board off`, `set waves all`, `set synth off` | the run options |
+| `key YOUR-KEY`, `look night`, `clear`, `help` | sign in, night, clear the screen, everything else |
+
+Flags work with `test`: `--board`, `--no-board`, `--waves all`, `--no-synth`. `./run_tests.sh all`,
+`git status` and `git diff` work too. It isn't a real shell: the tools run on GitHub's computers.
+
+The report says what passed, what failed, the error lines, the signals when it stopped, and what you
+changed. Press **Copy report for Claude** (or type `copy`) and paste it into the chat.
 
 Three more things come with a run:
 
@@ -47,7 +69,12 @@ Three more things come with a run:
 - The secret never leaves GitHub. `send` uses it to make a **signature** of the report, and the website
   (which has the same secret) checks it. A report somebody made up won't match, so it's refused.
 - `tools/lab.py` runs the tests, side by side (one per processor). It reads the test list from
-  `run_tests.sh list`, so a test added to `run_tests.sh` is in the Lab too.
+  `run_tests.sh list`, so a test added to `run_tests.sh` is in the Lab too. A job can name the tests to
+  run (`"tests": [...]`).
+- While they run, `tools/lab.py` and `tools/board.py` send each line to the Lab's terminal on the website
+  (`--log-url`). Each GitHub computer gets its own **log key** from the website, once, with the job: it can
+  only add lines to that run's terminal, and only while it runs. The signed report at the end is what
+  counts; the lines are there so you can watch.
 - `tools/board.py` is the board check. It uses yosys, nextpnr-himbaechel and gowin_pack from the
   [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build), which GitHub installs.
 - `.github/workflows/tests.yml` runs on every push and pull request: `./run_tests.sh all`, the Lab's own
