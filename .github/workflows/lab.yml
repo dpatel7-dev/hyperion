@@ -1,9 +1,11 @@
 # Hyperion Lab: the website's Lab page asks GitHub to run this (docs/LAB.md has the whole story).
 #
-#   1. "run"  gets the job (your pasted code) from the website, runs tools/lab.py and keeps the report.
-#             It never sees any secret, because it runs code someone pasted.
-#   2. "send" starts on a fresh machine, picks up the report, signs it with HYPERION_LAB_SECRET
-#             and sends it to the website. The secret itself never leaves GitHub: only a signature does.
+#   1. "run"   gets the job (your pasted code) from the website, runs tools/lab.py and keeps the report.
+#   2. "board" (if you ticked the board check) does the same with tools/board.py on its own machine, at
+#              the same time: will it fit on a Tang Nano 20K, how fast can it run, and the bitstream.
+#              Neither of these ever sees a secret, because they run code someone pasted.
+#   3. "send"  starts on a fresh machine, joins the two reports, signs them with HYPERION_LAB_SECRET
+#              and sends them to the website. The secret itself never leaves GitHub: only a signature does.
 name: Lab
 run-name: Hyperion Lab run
 
@@ -16,6 +18,10 @@ on:
       site:
         description: The website that asked, like https://djp7.pythonanywhere.com
         required: true
+      board:
+        description: Check it on a Tang Nano 20K too (yes or no)
+        required: false
+        default: 'no'
 
 permissions:
   contents: read
@@ -50,40 +56,94 @@ jobs:
           path: ${{ runner.temp }}/report.json
           retention-days: 3
 
+  board:
+    if: inputs.board == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check what the website sent
+        env:
+          JOB: ${{ inputs.job }}
+          SITE: ${{ inputs.site }}
+        run: |
+          [[ "$JOB" =~ ^[A-Za-z0-9_-]{20,64}$ ]] || { echo "That isn't a Lab job id."; exit 1; }
+          [[ "$SITE" =~ ^https://[a-z0-9-]+\.pythonanywhere\.com$ ]] || { echo "The site must look like https://NAME.pythonanywhere.com"; exit 1; }
+      - uses: actions/checkout@v4
+      - name: Install the FPGA tools (OSS CAD Suite)
+        uses: YosysHQ/setup-oss-cad-suite@v4
+        with:
+          github-token: ${{ github.token }}
+      - name: Get the job from the website
+        env:
+          JOB: ${{ inputs.job }}
+          SITE: ${{ inputs.site }}
+        run: curl -fsS --retry 3 --max-time 30 "$SITE/hyperion/lab/api/job/$JOB/input" -o "$RUNNER_TEMP/job.json"
+      - name: Check it on a Tang Nano 20K
+        run: python3 tools/board.py --job "$RUNNER_TEMP/job.json" --out "$RUNNER_TEMP/board/board.json" --dir "$RUNNER_TEMP/build"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lab-board
+          path: ${{ runner.temp }}/board/board.json
+          retention-days: 3
+          if-no-files-found: ignore
+      - name: Keep the bitstream
+        uses: actions/upload-artifact@v4
+        with:
+          name: hyperion-tangnano20k-bitstream
+          path: ${{ runner.temp }}/build/hyperion_tangnano20k.fs
+          retention-days: 30
+          if-no-files-found: ignore
+
   send:
-    needs: run
+    needs: [run, board]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
           name: lab-report
           path: report
+      - uses: actions/download-artifact@v4
+        if: needs.board.result != 'skipped'
+        continue-on-error: true
+        with:
+          name: lab-board
+          path: board
       - name: Send the signed report to the website
         env:
           JOB: ${{ inputs.job }}
           SITE: ${{ inputs.site }}
           SECRET: ${{ secrets.HYPERION_LAB_SECRET }}
           RUN_RESULT: ${{ needs.run.result }}
+          BOARD_RESULT: ${{ needs.board.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           python3 - <<'PY'
-          import hashlib, hmac, json, os, re, sys, urllib.error, urllib.request
+          import hashlib, hmac, json, os, re, subprocess, sys, urllib.error, urllib.request
           job, site, secret = os.environ['JOB'], os.environ['SITE'], os.environ.get('SECRET', '')
           if not re.fullmatch(r'[A-Za-z0-9_-]{20,64}', job) or not re.fullmatch(r'https://[a-z0-9-]+\.pythonanywhere\.com', site):
               sys.exit('bad job id or site')
           if not secret:
               sys.exit('HYPERION_LAB_SECRET is missing: add it in the repo under Settings > Secrets and variables > Actions (docs/LAB.md)')
+          path = 'report/report.json'
           try:
-              with open('report/report.json', encoding='utf-8') as f:
-                  report = json.load(f)
+              with open(path, encoding='utf-8') as f:
+                  json.load(f)
           except (OSError, ValueError):
-              report = {'id': job, 'ok': False, 'run_url': os.environ['RUN_URL'], 'results': [],
-                        'error': 'The test run stopped before it finished (GitHub says: %s). Open the GitHub run to see why.' % os.environ['RUN_RESULT'],
-                        'text': 'HYPERION LAB REPORT\nThe test run stopped before it finished (GitHub says: %s).\n%s\n' % (os.environ['RUN_RESULT'], os.environ['RUN_URL'])}
-          body = json.dumps(report).encode('utf-8')
+              why = 'The test run stopped before it finished (GitHub says: %s). Open the GitHub run to see why.' % os.environ['RUN_RESULT']
+              with open(path, 'w', encoding='utf-8') as f:
+                  json.dump({'id': job, 'ok': False, 'run_url': os.environ['RUN_URL'], 'results': [], 'error': why,
+                             'text': 'HYPERION LAB REPORT\n%s\n%s\n' % (why, os.environ['RUN_URL'])}, f)
+          if os.environ['BOARD_RESULT'] != 'skipped':
+              subprocess.run([sys.executable, 'tools/lab.py', '--merge', path, 'board/board.json', '--out', path], check=True, stdout=subprocess.DEVNULL)
+          with open(path, 'rb') as f:
+              body = f.read()
           sig = hmac.new(secret.encode(), job.encode() + b'\n' + body, hashlib.sha256).hexdigest()
           req = urllib.request.Request('%s/hyperion/lab/api/job/%s/report' % (site, job), data=body, method='POST',
                                        headers={'Content-Type': 'application/json', 'X-Lab-Signature': sig, 'User-Agent': 'hyperion-lab'})
