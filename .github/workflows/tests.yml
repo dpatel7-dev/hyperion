@@ -1,7 +1,7 @@
 # On every push and pull request:
 #   test   every test (the same ./run_tests.sh all you run in a Codespace), then the Lab's own self-test
 #
-# The board (Hyperion on a real ULX3S 85F, and an Arty A7-100T) lives in its own repo now:
+# The board (Hyperion on an Arty A7-100T) lives in its own repo now:
 # github.com/dpatel7-dev/hyperion-hardware. It builds this chip for the board on every push there.
 name: Tests
 
