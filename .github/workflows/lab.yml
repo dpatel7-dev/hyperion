@@ -137,6 +137,7 @@ jobs:
                   json.load(f)
           except (OSError, ValueError):
               why = 'The test run stopped before it finished (GitHub says: %s). Open the GitHub run to see why.' % os.environ['RUN_RESULT']
+              os.makedirs('report', exist_ok=True)
               with open(path, 'w', encoding='utf-8') as f:
                   json.dump({'id': job, 'ok': False, 'run_url': os.environ['RUN_URL'], 'results': [], 'error': why,
                              'text': 'HYPERION LAB REPORT\n%s\n%s\n' % (why, os.environ['RUN_URL'])}, f)
