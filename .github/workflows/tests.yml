@@ -23,6 +23,7 @@ jobs:
       - name: Run every test
         run: ./run_tests.sh all
       - name: Check the Lab works
+        if: always()
         run: python3 tools/lab.py --selftest
 
   board:
@@ -36,6 +37,7 @@ jobs:
           github-token: ${{ github.token }}
       - name: Build Hyperion for the Tang Nano 20K, and check each part's fit
         run: |
+          set -o pipefail
           python3 tools/board.py --out "$RUNNER_TEMP/board.json" --dir "$RUNNER_TEMP/build" | tee "$RUNNER_TEMP/board.txt"
           { echo '```'; cat "$RUNNER_TEMP/board.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the bitstream

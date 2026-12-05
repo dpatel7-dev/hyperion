@@ -60,10 +60,13 @@ BSRAM_CELLS = {'SP', 'SPX9', 'SDP', 'SDPX9', 'SDPB', 'SDPX9B', 'DP', 'DPX9', 'DP
 DSP_CELLS = {'MULT9X9': 0.5, 'MULT18X18': 1, 'MULT36X36': 4, 'MULTALU18X18': 1, 'MULTALU36X18': 2,
              'MULTADDALU18X18': 2, 'PADD9': 0.5, 'PADD18': 1, 'ALU54D': 1}
 # nextpnr's names for the chip's parts, in words
-BEL_NAMES = {'LUT4': 'logic (LUT4)', 'DFF': 'flip-flops', 'ALU': 'adders (ALU)', 'IOB': 'pins', 'BSRAM': 'block RAM',
-             'MULT18X18': 'multipliers (18×18)', 'MULT9X9': 'multipliers (9×9)', 'MULTALU18X18': 'multiply-adders',
-             'RAM16SDP4': 'LUT RAM', 'PLL': 'clock makers (PLL)', 'rPLL': 'clock makers (PLL)', 'OSC': 'oscillator',
-             'GSR': 'global reset', 'DSP': 'DSP blocks', 'PADD18': 'pre-adders', 'ALU54D': 'wide adders'}
+BEL_NAMES = {'LUT4': 'logic (LUT4)', 'ALU': 'adders (ALU)', 'DFF': 'flip-flops', 'BSRAM': 'block RAM', 'RAM16SDP4': 'LUT RAM',
+             'MULT18X18': 'multipliers (18×18)', 'MULT9X9': 'multipliers (9×9)', 'MULT36X36': 'multipliers (36×36)',
+             'MULTALU18X18': 'multiply-adders', 'MULTADDALU18X18': 'multiply-adders', 'MULTALU36X18': 'multiply-adders',
+             'ALU54D': 'wide adders', 'PADD18': 'pre-adders', 'PADD9': 'pre-adders', 'DSP': 'DSP blocks',
+             'IOB': 'pins', 'BUFG': 'clock lines', 'PLL': 'clock makers (PLL)', 'rPLL': 'clock makers (PLL)'}
+# the order they're listed in; everything else nextpnr counts (GND, VCC, the wide multiplexers...) is left out
+BEL_ORDER = list(BEL_NAMES)
 
 
 def version(args):
@@ -146,7 +149,8 @@ def fit(name, top, files, deadline):
         cells = stat_counts(stat)
         use = use_of(cells)
         pct, verdict, worst = judge(use)
-        return dict(base, ok=True, use=use, pct=pct, verdict=verdict, worst=worst, seconds=secs)
+        over = [k for k in ('logic', 'ff', 'bsram', 'dsp') if pct[k] > 100]
+        return dict(base, ok=True, use=use, pct=pct, verdict=verdict, worst=worst, over=over, seconds=secs)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -189,8 +193,9 @@ def build(out_dir):
             rep = json.load(f)
     except (OSError, ValueError):
         pass
-    res['utilization'] = [{'name': k, 'label': BEL_NAMES.get(k, k), 'used': v.get('used', 0), 'available': v.get('available', 0)}
-                          for k, v in sorted((rep.get('utilization') or {}).items()) if isinstance(v, dict) and v.get('used')]
+    util = rep.get('utilization') or {}
+    res['utilization'] = [{'name': k, 'label': BEL_NAMES[k], 'used': util[k].get('used', 0), 'available': util[k].get('available', 0)}
+                          for k in BEL_ORDER if isinstance(util.get(k), dict) and (util[k].get('used') or k in ('LUT4', 'DFF', 'BSRAM'))]
     clocks = []
     for net, v in (rep.get('fmax') or {}).items():
         if isinstance(v, dict) and v.get('achieved'):
@@ -302,8 +307,14 @@ def board_text(res):
                 continue
             mark = {'fits': '✓', 'tight': '~', 'too big': '✗'}[p['verdict']]
             use, pct = p['use'], p['pct']
-            detail = ' · '.join('%s %s%%' % (k if k != 'logic' else 'logic', pct[k]) for k in ('logic', 'ff', 'bsram', 'dsp') if use[k])
-            out.append('  %s %s — %s%s' % (mark, p['name'], p['verdict'], (' (' + detail + ')') if detail else ''))
+            short = {'logic': 'logic', 'ff': 'flip-flops', 'bsram': 'block RAM', 'dsp': 'multipliers'}
+            detail = ' · '.join('%s %s%%' % (short[k], pct[k]) for k in ('logic', 'ff', 'bsram', 'dsp') if use[k])
+            verdict = p['verdict']
+            if p.get('over'):
+                verdict += ': needs %s' % ', '.join('%s of %s %s' % (_n(use[k]), _n(CAPACITY[k]), short[k]) for k in p['over'])
+            out.append('  %s %s — %s%s' % (mark, p['name'], verdict, (' (' + detail + ')') if detail else ''))
+        if any('dsp' in (p.get('over') or []) for p in res['parts']):
+            out.append('  (a part with too few multipliers can build the rest out of logic, if there\'s logic to spare)')
     return '\n'.join(out)
 
 

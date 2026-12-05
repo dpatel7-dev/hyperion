@@ -19,7 +19,7 @@ module tangnano20k_test;
     );
 
     localparam BIT = 234;               // clocks per bit: 27 MHz / 115200 baud
-    integer i;
+    integer i, j;
     reg [7:0] got;
     reg stop_ok;
 
@@ -35,16 +35,21 @@ module tangnano20k_test;
 
     initial begin
         repeat (64) @(posedge clk);     // power-up reset finishes by itself
-        send_byte(8'd5);
-
-        @(negedge uart_tx);             // the answer's start bit
-        repeat (BIT / 2) @(posedge clk);
-        for (i = 0; i < 8; i = i + 1) begin
-            repeat (BIT) @(posedge clk);
-            got[i] = uart_tx;
-        end
-        repeat (BIT) @(posedge clk);
-        stop_ok = uart_tx;
+        // send and listen at the same time: Hyperion starts answering
+        // before our stop bit is over, just like a real computer sees it
+        fork
+            send_byte(8'd5);
+            begin
+                @(negedge uart_tx);     // the answer's start bit
+                repeat (BIT / 2) @(posedge clk);
+                for (j = 0; j < 8; j = j + 1) begin
+                    repeat (BIT) @(posedge clk);
+                    got[j] = uart_tx;
+                end
+                repeat (BIT) @(posedge clk);
+                stop_ok = uart_tx;
+            end
+        join
         repeat (4 * BIT) @(posedge clk);
 
         $display("══════════════════════════════════════════════════");
