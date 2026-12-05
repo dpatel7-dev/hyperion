@@ -68,12 +68,15 @@ module hyperion_tile #(
     endgenerate
 
     // ── the grid: each cell passes A to the right and B down ──
-    wire [8*N*(N+1)-1:0] a_bus;    // a_bus[(r*(N+1) + c)*8 +: 8] goes into cell (r, c)
-    wire [8*(N+1)*N-1:0] b_bus;    // b_bus[(r*N + c)*8 +: 8] goes into cell (r, c)
+    // Each row keeps its own A chain, and reads the B coming down through its own slice of b_bus, so a
+    // simulator only wakes the cells a change can reach (one long shared bus made a 16×16 tile crawl).
+    wire [8*N*(N+1)-1:0] b_bus;    // b_bus[(r*N + c)*8 +: 8] goes into cell (r, c)
     wire [32*N*N-1:0]    totals;   // totals[(r*N + c)*32 +: 32] is C[r][c]
     generate
         for (r = 0; r < N; r = r + 1) begin : row
-            assign a_bus[(r*(N+1))*8 +: 8] = a_edge[8*r +: 8];
+            wire [8*(N+1)-1:0] a_chain;                        // a_chain[c*8 +: 8] goes into cell (r, c)
+            wire [8*N-1:0]     b_above = b_bus[(r*N)*8 +: 8*N]; // what comes down into this row
+            assign a_chain[7:0] = a_edge[8*r +: 8];
             for (c = 0; c < N; c = c + 1) begin : col
                 if (r == 0) begin : top
                     assign b_bus[c*8 +: 8] = b_edge[8*c +: 8];
@@ -81,9 +84,9 @@ module hyperion_tile #(
                 hyperion_pe #(.USE_DSP(r < DSP_ROWS ? 1 : 0)) pe (
                     .clk  (clk),
                     .clear(clear),
-                    .a_in (a_bus[(r*(N+1) + c)*8 +: 8]),
-                    .b_in (b_bus[(r*N + c)*8 +: 8]),
-                    .a_out(a_bus[(r*(N+1) + c + 1)*8 +: 8]),
+                    .a_in (a_chain[c*8 +: 8]),
+                    .b_in (b_above[c*8 +: 8]),
+                    .a_out(a_chain[(c+1)*8 +: 8]),
                     .b_out(b_bus[((r+1)*N + c)*8 +: 8]),
                     .total(totals[(r*N + c)*32 +: 32])
                 );
