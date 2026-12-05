@@ -7,3 +7,4 @@ sram_test
 ctrl_test
 hyperion_test
 *.vcd
+__pycache__/

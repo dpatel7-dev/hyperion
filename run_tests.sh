@@ -92,9 +92,10 @@ TESTS=(
 "LoRA unit                     | verilog/lora_unit.v simulation/lora_test.v | Hyperion LoRA unit working | lora_unit"
 "Adaptive precision controller | verilog/adaptive_precision_ctrl.v simulation/adaptive_ctrl_test.v | Hyperion adaptive precision controller working | adaptive_precision_ctrl"
 
-"# FPGA board (Arty A7-35T)"
+"# FPGA boards (Arty A7-35T, Tang Nano 20K)"
 "UART                          | verilog/uart.v simulation/uart_test.v | UART loopback works | uart"
 "FPGA top-level wrapper        | verilog/uart.v verilog/hyperion_fpga_top.v simulation/fpga_top_test.v | Hyperion FPGA core working | hyperion_fpga_top"
+"Tang Nano 20K board          | verilog/uart.v verilog/hyperion_fpga_top.v fpga/tangnano20k/hyperion_tangnano20k.v simulation/tangnano20k_test.v | Hyperion on a Tang Nano 20K: working | hyperion_tangnano20k"
 )
 
 # ═════════════════════════════════════════════════════

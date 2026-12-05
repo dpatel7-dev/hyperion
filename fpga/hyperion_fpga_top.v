@@ -1,6 +1,7 @@
 // ═════════════════════════════════════════════════════
 // HYPERION TOP — FPGA top-level wrapper
-// Target: Arty A7-35T (Xilinx Artix-7)
+// Target: Arty A7-35T (Xilinx Artix-7), or the Tang Nano 20K
+// through fpga/tangnano20k/hyperion_tangnano20k.v
 //
 // This is THE module loaded onto the FPGA.
 // It connects:
@@ -15,8 +16,10 @@
 // This makes Hyperion a real chip you can talk to.
 // ═════════════════════════════════════════════════════
 
-module hyperion_fpga_top (
-    input  CLK100MHZ,      // 100MHz board clock
+module hyperion_fpga_top #(
+    parameter CLK_FREQ = 100_000_000   // the board's clock: 100 MHz on the Arty A7, 27 MHz on the Tang Nano 20K
+) (
+    input  CLK100MHZ,      // the board clock (the name is from the Arty A7)
     input  ck_rst,         // reset button (active low on Arty)
 
     input  uart_txd_in,    // UART from computer (USB)
@@ -36,7 +39,7 @@ module hyperion_fpga_top (
     reg        tx_start;
     wire       tx_busy;
 
-    uart #(.CLK_FREQ(100_000_000), .BAUD_RATE(115_200)) uart_inst (
+    uart #(.CLK_FREQ(CLK_FREQ), .BAUD_RATE(115_200)) uart_inst (
         .clk(CLK100MHZ), .reset(reset),
         .tx_data(tx_data), .tx_start(tx_start),
         .tx_busy(tx_busy), .tx_pin(uart_rxd_out),
