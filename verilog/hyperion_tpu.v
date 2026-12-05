@@ -32,6 +32,7 @@
 
 module hyperion_tpu #(
     parameter N       = 8,
+    parameter DSP_ROWS = N,          // tile rows that use the FPGA's multiplier blocks (see hyperion_tile.v)
     parameter KMAX    = 256,
     parameter CLK_MHZ = 27,
     parameter TIMEOUT = 1350000      // clocks with no byte mid-command before giving up (50 ms at 27 MHz)
@@ -97,7 +98,7 @@ module hyperion_tpu #(
     wire signed [31:0] tile_result;
     wire              tile_busy;
     wire [7:0]        rsel;
-    hyperion_tile #(.N(N)) tile (
+    hyperion_tile #(.N(N), .DSP_ROWS(DSP_ROWS)) tile (
         .clk(clk), .clear(tile_clear), .a_col(a_q), .b_row(b_q), .in_valid(v2),
         .sel(rsel), .result(tile_result), .busy(tile_busy)
     );
@@ -118,13 +119,27 @@ module hyperion_tpu #(
     wire [15:0] k16 = k_said;          // K, as two bytes
     wire [15:0] pidx = ridx - 16'd4;
     wire        int8 = mode[1];
-    assign rsel = int8 ? pidx[7:0] : pidx[9:2];
 
-    // after the multiply: ReLU, then round + shift + clamp for int8
-    wire signed [31:0] relu_v = (mode[0] && tile_result[31]) ? 32'sd0 : tile_result;
+    // An answer from the tile goes through a short pipeline, one register a step, so no single clock has to
+    // pick one of N×N totals AND round it AND clamp it (on an FPGA that was the slowest path in the chip):
+    //   1 sel_q:     which total            2 res_q:   the total itself (the N×N-way choice)
+    //   3 relu_q, scaled_q: ReLU, round + shift        4 sat8_q:  clamped to int8
+    // The sender waits SETTLE clocks after each byte, so the pipeline has caught up before the next one goes.
+    localparam SETTLE = 3'd5;
+    reg [7:0] sel_q = 0;
+    always @(posedge clk) sel_q <= int8 ? pidx[7:0] : pidx[9:2];
+    assign rsel = sel_q;
+    reg signed [31:0] res_q = 0, relu_q = 0, scaled_q = 0;
+    reg        [7:0]  sat8_q = 0;
+    wire signed [31:0] relu_v = (mode[0] && res_q[31]) ? 32'sd0 : res_q;
     wire signed [31:0] half   = (shift == 5'd0) ? 32'sd0 : (32'sd1 <<< (shift - 5'd1));
-    wire signed [31:0] scaled = (relu_v + half) >>> shift;
-    wire        [7:0]  sat8   = (scaled > 32'sd127) ? 8'h7F : (scaled < -32'sd128) ? 8'h80 : scaled[7:0];
+    always @(posedge clk) begin
+        res_q    <= tile_result;
+        relu_q   <= relu_v;
+        scaled_q <= (relu_v + half) >>> shift;
+        sat8_q   <= (scaled_q > 32'sd127) ? 8'h7F : (scaled_q < -32'sd128) ? 8'h80 : scaled_q[7:0];
+    end
+    reg [2:0] settle_n = 0;            // clocks since the answer's byte index last moved
 
     // the payload byte at pidx
     reg [7:0] pbyte;
@@ -142,7 +157,7 @@ module hyperion_tpu #(
             endcase
             C_LOAD_A, C_LOAD_B: pbyte = pidx[0] ? k16[15:8] : k16[7:0];
             C_MATMUL: pbyte = last_clocks[8*pidx[1:0] +: 8];
-            C_READ:   pbyte = int8 ? sat8 : relu_v[8*pidx[1:0] +: 8];
+            C_READ:   pbyte = int8 ? sat8_q : relu_q[8*pidx[1:0] +: 8];
             C_STATS: case (pidx[3:0])
                 4'd0, 4'd1, 4'd2, 4'd3:   pbyte = n_matmul[8*pidx[1:0] +: 8];
                 4'd4, 4'd5, 4'd6, 4'd7:   pbyte = n_macs[8*pidx[1:0] +: 8];
@@ -192,6 +207,7 @@ module hyperion_tpu #(
         we_a <= 1'b0;
         we_b <= 1'b0;
         tile_clear <= 1'b0;
+        if (state != S_RESP) settle_n <= 3'd0;
         if (reset) begin
             state <= S_SYNC; out_valid <= 1'b0; errors <= 0; leds <= 0;
             k_a <= 0; k_b <= 0; n_matmul <= 0; n_macs <= 0; last_clocks <= 0; v1 <= 0; v2 <= 0;
@@ -313,10 +329,14 @@ module hyperion_tpu #(
             end
             S_RESP: begin                                     // send the answer, a byte at a time
                 if (!out_valid) begin
-                    out_byte <= rbyte;
-                    out_valid <= 1'b1;
+                    if (settle_n == SETTLE) begin              // the answer pipeline has caught up
+                        out_byte <= rbyte;
+                        out_valid <= 1'b1;
+                    end else
+                        settle_n <= settle_n + 1'b1;
                 end else if (out_ready) begin
                     out_valid <= 1'b0;
+                    settle_n <= 3'd0;
                     if (ridx != 16'd0 && ridx != rlast) rchk <= rchk ^ out_byte;
                     if (ridx == rlast) state <= S_SYNC;
                     else ridx <= ridx + 1;
