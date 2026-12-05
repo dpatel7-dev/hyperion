@@ -1,13 +1,14 @@
 // ═════════════════════════════════════════════════════
 // HYPERION TILE: the heart of a TPU
 //
-// An 8×8 grid of multiply-add cells (a "systolic
-// array", like Google's TPU). Each clock, all 64 cells
-// multiply two 8-bit numbers and add the answer to a
-// 32-bit total: 64 multiply-adds every clock.
+// An N×N grid of multiply-add cells (a "systolic
+// array", like Google's TPU): 8×8 by default, 16×16 on
+// the big boards. Each clock, every cell multiplies two
+// 8-bit numbers and adds the answer to a 32-bit total:
+// N×N multiply-adds every clock (256 at 16×16).
 //
-// It works out C = A × B, where A is 8 rows by K and
-// B is K rows by 8 (K can be anything). Numbers flow in
+// It works out C = A × B, where A is N rows by K and
+// B is K rows by N (K can be anything). Numbers flow in
 // like a wave:
 //
 //          B[k][0] B[k][1] ...  (one row of B per clock,
@@ -27,10 +28,17 @@
 //      b_row = row k of B, in_valid = 1
 //   3. wait until busy = 0 (2N clocks after the last k)
 //   4. read C[i][j] with sel = i*N + j
+//
+// DSP_ROWS: an FPGA has a fixed number of multiplier
+// blocks (a ULX3S 85F has 156). The first DSP_ROWS rows
+// use them; the rest build their multipliers from plain
+// logic, so a 16×16 tile (256 multipliers) still fits.
+// The answers are exactly the same either way.
 // ═════════════════════════════════════════════════════
 
 module hyperion_tile #(
-    parameter N = 8
+    parameter N = 8,
+    parameter DSP_ROWS = N      // rows whose cells use the FPGA's multiplier blocks (the rest use logic)
 ) (
     input                   clk,
     input                   clear,      // start again: every total back to 0
@@ -70,7 +78,7 @@ module hyperion_tile #(
                 if (r == 0) begin : top
                     assign b_bus[c*8 +: 8] = b_edge[8*c +: 8];
                 end
-                hyperion_pe pe (
+                hyperion_pe #(.USE_DSP(r < DSP_ROWS ? 1 : 0)) pe (
                     .clk  (clk),
                     .clear(clear),
                     .a_in (a_bus[(r*(N+1) + c)*8 +: 8]),
@@ -99,7 +107,9 @@ endmodule
 
 
 // One cell: multiply what comes in, add it to the total, pass the numbers on.
-module hyperion_pe (
+module hyperion_pe #(
+    parameter USE_DSP = 1        // 1: a multiplier block does the multiply; 0: plain logic does
+) (
     input                   clk,
     input                   clear,
     input  [7:0]            a_in,
@@ -110,7 +120,29 @@ module hyperion_pe (
 );
     wire signed [7:0]  a = a_in;
     wire signed [7:0]  b = b_in;
-    wire signed [15:0] product = a * b;
+    wire signed [15:0] product;
+
+    // the same product from adds: b = -128·b[7] + 64·b[6] + ... + b[0], so a × b is a sum of shifted a's
+    function signed [15:0] mul_logic(input signed [7:0] x, input [7:0] y);
+        integer i;
+        reg signed [15:0] acc, xs;
+        begin
+            xs = x;
+            acc = 16'sd0;
+            for (i = 0; i < 7; i = i + 1)
+                if (y[i]) acc = acc + (xs <<< i);
+            if (y[7]) acc = acc - (xs <<< 7);
+            mul_logic = acc;
+        end
+    endfunction
+
+    generate
+        if (USE_DSP) begin : dsp
+            assign product = a * b;
+        end else begin : lut
+            assign product = mul_logic(a, b_in);
+        end
+    endgenerate
 
     always @(posedge clk) begin
         a_out <= a_in;

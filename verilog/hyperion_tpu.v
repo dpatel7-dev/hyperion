@@ -32,6 +32,7 @@
 
 module hyperion_tpu #(
     parameter N       = 8,
+    parameter DSP_ROWS = N,          // tile rows that use the FPGA's multiplier blocks (see hyperion_tile.v)
     parameter KMAX    = 256,
     parameter CLK_MHZ = 27,
     parameter TIMEOUT = 1350000      // clocks with no byte mid-command before giving up (50 ms at 27 MHz)
@@ -97,7 +98,7 @@ module hyperion_tpu #(
     wire signed [31:0] tile_result;
     wire              tile_busy;
     wire [7:0]        rsel;
-    hyperion_tile #(.N(N)) tile (
+    hyperion_tile #(.N(N), .DSP_ROWS(DSP_ROWS)) tile (
         .clk(clk), .clear(tile_clear), .a_col(a_q), .b_row(b_q), .in_valid(v2),
         .sel(rsel), .result(tile_result), .busy(tile_busy)
     );
