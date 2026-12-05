@@ -25,6 +25,11 @@ A job looks like this:
              "all": record them for the first few simulations, passed or not
              "off": don't record anything
     board    check it on a Tang Nano 20K too (tools/board.py does that, on its own GitHub machine)
+    tests    just these tests, by name (as run_tests.sh lists them); [] runs none (a board check on its own)
+
+While it runs, it can send what it's doing to the Lab's terminal on the website, line by line
+(--log-url, with the log key the website put in the job). The signed report at the end is what counts:
+these lines are only there so you can watch.
 
 Tests run side by side, one per processor. The board check's results join the report with
 "python3 tools/lab.py --merge report.json board.json --out final.json".
@@ -43,7 +48,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import urllib.request
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PATH_OK = re.compile(r'(verilog|simulation)/[A-Za-z0-9_][A-Za-z0-9_.-]{0,80}\.v')
@@ -67,6 +74,72 @@ KEYWORDS = {
     'begin', 'end', 'function', 'task', 'genvar', 'generate', 'return', 'repeat', 'forever', 'signed',
     'endcase', 'default', 'posedge', 'negedge', 'or', 'and', 'not', 'wait', 'force', 'release', 'logic',
 }
+
+
+# ── the Lab's terminal: what's happening, while it happens ────────────────────────────────────────
+
+class LiveLog:
+    """Lines for the Lab's terminal on the website, sent in small batches while the run goes.
+    With no website to send to (in a Codespace, say), it does nothing."""
+
+    def __init__(self, url='', key='', prefix=''):
+        self.url, self.key, self.prefix = url, key, prefix
+        self.lines, self.lock, self.done = [], threading.Lock(), threading.Event()
+        self.thread = None
+        if url and key:
+            self.thread = threading.Thread(target=self._loop, daemon=True)
+            self.thread.start()
+
+    def __call__(self, line=''):
+        if self.thread:
+            with self.lock:
+                self.lines.append((self.prefix + str(line))[:400])
+
+    def _send(self):
+        with self.lock:
+            batch, self.lines = self.lines[:200], self.lines[200:]
+        if not batch:
+            return
+        req = urllib.request.Request(self.url, data=json.dumps({'lines': batch}).encode('utf-8'), method='POST', headers={
+            'Content-Type': 'application/json', 'X-Lab-Log-Key': self.key, 'User-Agent': 'hyperion-lab'})
+        try:
+            urllib.request.urlopen(req, timeout=10).read()
+        except Exception:  # noqa: BLE001 (the terminal is a nice extra; the report is what counts)
+            pass
+
+    def _loop(self):
+        while not self.done.wait(1.5):
+            self._send()
+        for _ in range(20):
+            if not self.lines:
+                break
+            self._send()
+
+    def close(self):
+        if self.thread:
+            self.done.set()
+            self.thread.join(timeout=30)
+
+
+LOG = LiveLog()
+
+
+def live_log(job, url, prefix=''):
+    """Start sending lines to the website, if the job came with a log key."""
+    global LOG
+    key = job.get('log_key') if isinstance(job.get('log_key'), str) else ''
+    if url and re.fullmatch(r'[0-9a-f]{16,64}', key):
+        LOG = LiveLog(url, key, prefix)
+    return LOG
+
+
+def line_for(r):
+    """One result, as a line in the terminal."""
+    kind = {'sim': 'SIM  ', 'synth': 'SYNTH', 'check': 'CHECK'}[r['kind']]
+    if r['ok']:
+        extra = (' — %s gates' % format(r['gates'], ',')) if r.get('gates') else ''
+        return '✓ %s %s%s  (%s s)' % (kind, r['name'], extra, r.get('seconds', '?'))
+    return '✗ %s %s — %s' % (kind, r['name'], r['why'])
 
 
 # ── small helpers ──────────────────────────────────────────────────────────────────────────────────
@@ -494,7 +567,8 @@ def as_text(rep):
            'tools: %s · %s' % (rep['tools'].get('iverilog', '?'), rep['tools'].get('yosys', '?'))]
     if rep.get('run_url'):
         out.append('github: ' + rep['run_url'])
-    out.append('tested: ' + ('every test' if rep['which'] == 'all' else 'the tests that use the changed files')
+    out.append('tested: ' + {'all': 'every test', 'picked': 'the tests you picked', 'none': 'no tests (a board check on its own)'}.get(
+        rep['which'], 'the tests that use the changed files')
                + (', simulation + synthesis' if rep['synth'] else ', simulation only'))
     if rep.get('note'):
         out.append('note: ' + rep['note'])
@@ -555,17 +629,35 @@ def lab(job, run_url=''):
     rep['commit_full'] = first_line(['git', 'rev-parse', 'HEAD'])
     rep['tools'] = {'iverilog': first_line(['iverilog', '-V']), 'yosys': first_line(['yosys', '-V'])}
     files = job.get('files') or []
-    rep['which'] = 'all' if not files else ('all' if job.get('which') == 'all' else 'affected')
+    names = job.get('tests') if isinstance(job.get('tests'), list) else None
+    if names is not None:
+        rep['which'] = 'picked' if names else 'none'
+    else:
+        rep['which'] = 'all' if not files else ('all' if job.get('which') == 'all' else 'affected')
     try:
         rep['changed'] = apply_files(files)
         rep['diff'] = diff_of(rep['changed'])
         tests = load_tests()
         touched = {c['path'] for c in rep['changed']}
-        pick = tests if rep['which'] == 'all' else [t for t in tests if touched & set(t['files'])]
+        if names is not None:
+            wanted = {str(n) for n in names}
+            pick = [t for t in tests if t['name'] in wanted]
+            unknown = sorted(wanted - {t['name'] for t in tests})
+            if unknown:
+                rep['unknown_tests'] = unknown
+        else:
+            pick = tests if rep['which'] == 'all' else [t for t in tests if touched & set(t['files'])]
         sims = [t for t in pick if t['expect'] != '-']
         synths = [t for t in pick if t['top'] != '-'] if rep['synth'] else []
         # tests that use a changed file go first, so their waveforms are the ones kept
         sims.sort(key=lambda t: not (touched & set(t['files'])))
+        LOG('GitHub computer ready: %s · %s' % (rep['tools']['iverilog'], rep['tools']['yosys']))
+        for c in rep['changed']:
+            LOG('your change: %s (%s, %d lines)' % (c['path'], 'new' if c['new'] else 'edited', c['lines']))
+        if rep.get('unknown_tests'):
+            LOG('no test called: ' + ', '.join(rep['unknown_tests']))
+        if sims or synths:
+            LOG('running %d simulation and %d synthesis tests, %d at a time…' % (len(sims), len(synths), WORKERS))
         with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as pool:
             jobs = []
             for i, t in enumerate(sims):
@@ -575,18 +667,29 @@ def lab(job, run_url=''):
                 jobs.append(pool.submit(sim_test, t, i + 1, w))
             for t in synths:
                 jobs.append(pool.submit(synth_test, t['name'], t['top'], [f for f in t['files'] if not f.startswith('simulation/')]))
+            for j in concurrent.futures.as_completed(jobs):   # each line as soon as its test is done
+                r = j.result()
+                LOG(line_for(r))
+                for p in (r.get('problems') or [])[:2] if not r['ok'] else []:
+                    LOG('    > ' + p)
             done = [j.result() for j in jobs]
         order = {t['name']: i for i, t in enumerate(pick)}
         rep['results'] = sorted([r for r in done if r['kind'] == 'sim'], key=lambda r: order.get(r['name'], 0)) + \
             [r for r in done if r['kind'] == 'synth']
         covered = {f for t in tests for f in t['files']}
         n = len(sims)
-        for c in rep['changed']:
-            if c['path'] not in covered:
-                n += 1
-                rep['results'] += own_checks(c['path'], rep['synth'], n)
+        if names is None:
+            for c in rep['changed']:
+                if c['path'] not in covered:
+                    n += 1
+                    LOG('checking %s on its own…' % c['path'])
+                    more = own_checks(c['path'], rep['synth'], n)
+                    for r in more:
+                        LOG(line_for(r))
+                    rep['results'] += more
     except (ValueError, RuntimeError) as e:
         rep['error'] = str(e)
+        LOG('ERROR: ' + str(e))
     keep_waves(rep)
     rep['finished'] = time.strftime('%Y-%m-%d %H:%M UTC')
     rep['seconds'] = round(time.time() - started, 1)
@@ -594,6 +697,10 @@ def lab(job, run_url=''):
     rep['ok'] = not rep.get('error') and rep['summary']['failed'] == 0 and rep['summary']['total'] > 0
     rep['text'] = as_text(rep)
     fit_report(rep)
+    s = rep['summary']
+    if s['total']:
+        LOG(('RESULT: all %d passed' % s['total']) if not s['failed'] else 'RESULT: %d of %d failed' % (s['failed'], s['total']))
+    LOG('the tests are done (%d s); the report is on its way' % round(rep['seconds']))
     return rep
 
 
@@ -663,6 +770,16 @@ def selftest():
     """Check the Lab works with the real tools: a real test, and one that's meant to fail."""
     problems_found = []
     tests = load_tests()
+    # picking tests by name
+    names = [tests[0]['name'], tests[-1]['name']]
+    picked = lab({'tests': names, 'synth': False, 'waves': 'off'})
+    ran = [r['name'] for r in picked['results']]
+    print('%s picking tests by name: %s' % ('✓' if sorted(set(ran)) == sorted(n for n in names if any(t['name'] == n and t['expect'] != '-' for t in tests)) else '✗', ', '.join(ran)))
+    if picked['which'] != 'picked' or not ran or set(ran) - set(names):
+        problems_found.append('picking tests by name ran: %s' % ran)
+    nothing = lab({'tests': [], 'synth': False})
+    if nothing['results'] or nothing['which'] != 'none':
+        problems_found.append('an empty test list still ran tests')
     tang = [t for t in tests if 'Tang Nano 20K' in t['name']]
     if tang:
         r = sim_test(tang[0], 900, 'all')
@@ -709,9 +826,16 @@ def main(argv):
     ap.add_argument('--run-url', default='', help='the GitHub run, for the report')
     ap.add_argument('--merge', nargs=2, metavar=('REPORT', 'BOARD'), help='add the board check to a report (with --out)')
     ap.add_argument('--selftest', action='store_true', help='check the Lab itself works')
+    ap.add_argument('--log-url', default='', help='send what it\'s doing to the Lab\'s terminal here, while it runs')
+    ap.add_argument('--say', nargs=2, metavar=('JOB', 'TEXT'), help='send one line to the Lab\'s terminal (with --log-url)')
     args = ap.parse_args(argv)
     if args.selftest:
         return selftest()
+    if args.say:
+        with open(args.say[0], encoding='utf-8') as f:
+            live_log(json.load(f), args.log_url)(args.say[1])
+        LOG.close()
+        return 0
     if args.merge:
         rep = merge(*args.merge)
         if args.out:
@@ -732,7 +856,9 @@ def main(argv):
         job['synth'] = False
     if args.waves:
         job['waves'] = args.waves
+    live_log(job, args.log_url)
     rep = lab(job, args.run_url)
+    LOG.close()
     if args.out:
         with open(args.out, 'w', encoding='utf-8') as f:
             json.dump(rep, f)

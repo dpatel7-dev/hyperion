@@ -221,16 +221,18 @@ def build(out_dir):
 
 # ── which parts to check ────────────────────────────────────────────────────────────────────────────
 
-def parts_for(which, changed):
-    """[(name, top, files)] for the fit estimates."""
+def parts_for(which, changed, names=None):
+    """[(name, top, files)] for the fit estimates. names: just these tests' parts ([] for none)."""
     tests = lab.load_tests()
     touched = {c['path'] for c in changed}
     pick = []
     for t in tests:
         if t['top'] == '-' or t['top'] == BOARD['top']:
             continue
-        if which == 'all' or touched & set(t['files']):
+        if (t['name'] in names) if names is not None else (which == 'all' or touched & set(t['files'])):
             pick.append((t['name'], t['top'], [f for f in t['files'] if not f.startswith('simulation/')]))
+    if names is not None:
+        return pick
     covered = {f for t in tests for f in t['files']}
     index = lab.module_index()
     for c in changed:
@@ -244,7 +246,22 @@ def parts_for(which, changed):
     return pick
 
 
-def check(which='all', changed=None, out_dir=None, build_only=False):
+def part_line(p):
+    if not p.get('ok'):
+        return '? %s — %s' % (p['name'], p.get('why', 'failed'))
+    mark = {'fits': '✓', 'tight': '~', 'too big': '✗'}[p['verdict']]
+    return '%s fit: %s — %s (worst: %s%%)' % (mark, p['name'], p['verdict'], p['worst'])
+
+
+def build_line(b):
+    if b.get('ok'):
+        return '✓ board build: fits · runs at up to %s MHz · bitstream made' % b.get('fmax_mhz', '?')
+    if b.get('fits'):
+        return '~ board build: fits, but %s' % b.get('why', 'the bitstream failed')
+    return '✗ board build: %s (at %s)' % (b.get('why', 'failed'), b.get('step', '?'))
+
+
+def check(which='all', changed=None, out_dir=None, build_only=False, names=None):
     started = time.time()
     out_dir = out_dir or tempfile.mkdtemp(prefix='hyperion_board_')
     res = {'board': BOARD['name'], 'chip': BOARD['chip'], 'clock_mhz': BOARD['clock_mhz'], 'capacity': CAPACITY,
@@ -252,18 +269,25 @@ def check(which='all', changed=None, out_dir=None, build_only=False):
     if not have_tools():
         res['error'] = 'The board tools (yosys, nextpnr-himbaechel, gowin_pack) aren\'t installed here. GitHub installs them for the Lab.'
         res['text'] = board_text(res)
+        lab.LOG('ERROR: ' + res['error'])
         return res
     res['tools'] = tools()
     try:
-        parts = [] if build_only else parts_for(which, changed or [])
+        parts = [] if build_only else parts_for(which, changed or [], names)
     except RuntimeError as e:
         parts, res['error'] = [], str(e)
+    lab.LOG('tools ready: %s · %s' % (res['tools']['yosys'], res['tools']['nextpnr']))
+    lab.LOG('building Hyperion for the %s%s…' % (BOARD['name'], (' and checking %d parts' % len(parts)) if parts else ''))
     deadline = started + FIT_BUDGET
     with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as pool:
         built = pool.submit(build, out_dir)
         fits = [pool.submit(fit, name, top, files, deadline) for name, top, files in parts]
+        for f in concurrent.futures.as_completed([built] + fits):
+            r = f.result()
+            lab.LOG(build_line(r) if f is built else part_line(r))
         res['build'] = built.result()
         res['parts'] = [f.result() for f in fits]
+    lab.LOG('board check done (%d s)' % round(time.time() - started))
     res['seconds'] = round(time.time() - started, 1)
     res['text'] = board_text(res)
     return res
@@ -324,11 +348,14 @@ def main(argv):
     ap.add_argument('--build-only', action='store_true', help='just the board build, no fit estimates')
     ap.add_argument('--out', help='write the results here (JSON)')
     ap.add_argument('--dir', help='where the build goes (the bitstream ends up here)')
+    ap.add_argument('--log-url', default='', help='send what it\'s doing to the Lab\'s terminal here, while it runs')
     args = ap.parse_args(argv)
-    which, changed = 'all', []
+    which, changed, names = 'all', [], None
     if args.job:
         with open(args.job, encoding='utf-8') as f:
             job = json.load(f)
+        lab.live_log(job, args.log_url, prefix='[board] ')
+        names = job.get('tests') if isinstance(job.get('tests'), list) else None
         files = job.get('files') or []
         try:
             changed = lab.apply_files(files)
@@ -339,9 +366,12 @@ def main(argv):
         which = 'all' if not files or job.get('which') == 'all' else 'affected'
         if changed is None:
             _finish(res, args)
+            lab.LOG('ERROR: ' + res['error'])
+            lab.LOG.close()
             return 0
-    res = check(which, changed, args.dir, args.build_only)
+    res = check(which, changed, args.dir, args.build_only, names)
     _finish(res, args)
+    lab.LOG.close()
     b = res.get('build') or {}
     return 0 if args.job or b.get('ok') else 1
 

@@ -3,7 +3,9 @@
 #   1. "run"   gets the job (your pasted code) from the website, runs tools/lab.py and keeps the report.
 #   2. "board" (if you ticked the board check) does the same with tools/board.py on its own machine, at
 #              the same time: will it fit on a Tang Nano 20K, how fast can it run, and the bitstream.
-#              Neither of these ever sees a secret, because they run code someone pasted.
+#              Neither of these ever sees a secret, because they run code someone pasted. While they work,
+#              they send what they're doing to the Lab's terminal on the website (with a log key the
+#              website gave them in the job: it can only add lines to that run's terminal, nothing else).
 #   3. "send"  starts on a fresh machine, joins the two reports, signs them with HYPERION_LAB_SECRET
 #              and sends them to the website. The secret itself never leaves GitHub: only a signature does.
 name: Lab
@@ -39,17 +41,21 @@ jobs:
           [[ "$JOB" =~ ^[A-Za-z0-9_-]{20,64}$ ]] || { echo "That isn't a Lab job id."; exit 1; }
           [[ "$SITE" =~ ^https://[a-z0-9-]+\.pythonanywhere\.com$ ]] || { echo "The site must look like https://NAME.pythonanywhere.com"; exit 1; }
       - uses: actions/checkout@v4
-      - name: Install iverilog and yosys
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq iverilog yosys
       - name: Get the job from the website
         env:
           JOB: ${{ inputs.job }}
           SITE: ${{ inputs.site }}
-        run: curl -fsS --retry 3 --max-time 30 "$SITE/hyperion/lab/api/job/$JOB/input" -o "$RUNNER_TEMP/job.json"
+        run: |
+          curl -fsS --retry 3 --max-time 30 "$SITE/hyperion/lab/api/job/$JOB/input?part=run" -o "$RUNNER_TEMP/job.json"
+          python3 tools/lab.py --say "$RUNNER_TEMP/job.json" "A GitHub computer picked it up. Installing iverilog and yosys…" --log-url "$SITE/hyperion/lab/api/job/$JOB/log"
+      - name: Install iverilog and yosys
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq iverilog yosys
       - name: Run the tests
         env:
+          JOB: ${{ inputs.job }}
+          SITE: ${{ inputs.site }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python3 tools/lab.py "$RUNNER_TEMP/job.json" --out "$RUNNER_TEMP/report.json" --run-url "$RUN_URL"
+        run: python3 tools/lab.py "$RUNNER_TEMP/job.json" --out "$RUNNER_TEMP/report.json" --run-url "$RUN_URL" --log-url "$SITE/hyperion/lab/api/job/$JOB/log"
       - uses: actions/upload-artifact@v4
         with:
           name: lab-report
@@ -69,17 +75,22 @@ jobs:
           [[ "$JOB" =~ ^[A-Za-z0-9_-]{20,64}$ ]] || { echo "That isn't a Lab job id."; exit 1; }
           [[ "$SITE" =~ ^https://[a-z0-9-]+\.pythonanywhere\.com$ ]] || { echo "The site must look like https://NAME.pythonanywhere.com"; exit 1; }
       - uses: actions/checkout@v4
-      - name: Install the FPGA tools (OSS CAD Suite)
-        uses: YosysHQ/setup-oss-cad-suite@v4
-        with:
-          github-token: ${{ github.token }}
       - name: Get the job from the website
         env:
           JOB: ${{ inputs.job }}
           SITE: ${{ inputs.site }}
-        run: curl -fsS --retry 3 --max-time 30 "$SITE/hyperion/lab/api/job/$JOB/input" -o "$RUNNER_TEMP/job.json"
+        run: |
+          curl -fsS --retry 3 --max-time 30 "$SITE/hyperion/lab/api/job/$JOB/input?part=board" -o "$RUNNER_TEMP/job.json"
+          python3 tools/lab.py --say "$RUNNER_TEMP/job.json" "[board] Another GitHub computer picked it up. Installing the FPGA tools…" --log-url "$SITE/hyperion/lab/api/job/$JOB/log"
+      - name: Install the FPGA tools (OSS CAD Suite)
+        uses: YosysHQ/setup-oss-cad-suite@v4
+        with:
+          github-token: ${{ github.token }}
       - name: Check it on a Tang Nano 20K
-        run: python3 tools/board.py --job "$RUNNER_TEMP/job.json" --out "$RUNNER_TEMP/board/board.json" --dir "$RUNNER_TEMP/build"
+        env:
+          JOB: ${{ inputs.job }}
+          SITE: ${{ inputs.site }}
+        run: python3 tools/board.py --job "$RUNNER_TEMP/job.json" --out "$RUNNER_TEMP/board/board.json" --dir "$RUNNER_TEMP/build" --log-url "$SITE/hyperion/lab/api/job/$JOB/log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
