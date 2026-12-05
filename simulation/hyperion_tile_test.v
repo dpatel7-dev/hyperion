@@ -15,7 +15,8 @@ module hyperion_tile_test;
     wire signed [31:0] result;
     wire             busy;
 
-    hyperion_tile #(.N(N)) dut (.clk(clk), .clear(clear), .a_col(a_col), .b_row(b_row),
+    // half the rows multiply with logic, half with multiplier blocks: both kinds are checked
+    hyperion_tile #(.N(N), .DSP_ROWS(N / 2)) dut (.clk(clk), .clear(clear), .a_col(a_col), .b_row(b_row),
                                 .in_valid(in_valid), .sel(sel), .result(result), .busy(busy));
 
     reg signed [7:0]  A [0:N*KMAX-1];     // A[i][k] at i*KMAX + k
