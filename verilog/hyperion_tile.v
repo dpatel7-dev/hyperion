@@ -26,7 +26,7 @@
 //   1. clear for one clock (every total back to 0)
 //   2. for k = 0 .. K-1: a_col = column k of A,
 //      b_row = row k of B, in_valid = 1
-//   3. wait until busy = 0 (2N clocks after the last k)
+//   3. wait until busy = 0 (2N + 2 clocks after the last k)
 //   4. read C[i][j] with sel = i*N + j
 //
 // DSP_ROWS: an FPGA has a fixed number of multiplier
@@ -93,11 +93,11 @@ module hyperion_tile #(
 
     assign result = totals[32*sel +: 32];
 
-    // ── busy: the last numbers in take 2N clocks to reach the far corner ──
+    // ── busy: the last numbers in take 2N clocks to reach the far corner, and one more to be added ──
     reg [7:0] settle = 0;
     always @(posedge clk) begin
         if (in_valid)
-            settle <= 2*N + 1;
+            settle <= 2*N + 2;
         else if (settle != 0)
             settle <= settle - 1;
     end
@@ -122,17 +122,21 @@ module hyperion_pe #(
     wire signed [7:0]  b = b_in;
     wire signed [15:0] product;
 
-    // the same product from adds: b = -128·b[7] + 64·b[6] + ... + b[0], so a × b is a sum of shifted a's
+    // the same product from adds: b = -128·b[7] + 64·b[6] + ... + b[0], so a × b is a sum of shifted a's,
+    // added as a tree (three adds deep, not seven in a row), so it's quick
     function signed [15:0] mul_logic(input signed [7:0] x, input [7:0] y);
-        integer i;
-        reg signed [15:0] acc, xs;
+        reg signed [15:0] xs, p0, p1, p2, p3, p4, p5, p6, p7;
         begin
             xs = x;
-            acc = 16'sd0;
-            for (i = 0; i < 7; i = i + 1)
-                if (y[i]) acc = acc + (xs <<< i);
-            if (y[7]) acc = acc - (xs <<< 7);
-            mul_logic = acc;
+            p0 = y[0] ? xs : 16'sd0;
+            p1 = y[1] ? (xs <<< 1) : 16'sd0;
+            p2 = y[2] ? (xs <<< 2) : 16'sd0;
+            p3 = y[3] ? (xs <<< 3) : 16'sd0;
+            p4 = y[4] ? (xs <<< 4) : 16'sd0;
+            p5 = y[5] ? (xs <<< 5) : 16'sd0;
+            p6 = y[6] ? (xs <<< 6) : 16'sd0;
+            p7 = y[7] ? (xs <<< 7) : 16'sd0;      // the sign bit counts -128
+            mul_logic = ((p0 + p1) + (p2 + p3)) + ((p4 + p5) + (p6 - p7));
         end
     endfunction
 
@@ -144,12 +148,16 @@ module hyperion_pe #(
         end
     endgenerate
 
+    // the product waits one clock in product_r, so the multiply and the add each get a whole clock
+    // (that's what lets the tile run at 50 MHz on an FPGA: one more clock of waiting at the end, that's all)
+    reg signed [15:0] product_r = 0;
     always @(posedge clk) begin
         a_out <= a_in;
         b_out <= b_in;
+        product_r <= product;
         if (clear)
             total <= 32'sd0;
         else
-            total <= total + {{16{product[15]}}, product};
+            total <= total + {{16{product_r[15]}}, product_r};
     end
 endmodule
