@@ -25,7 +25,7 @@ on:
         description: The website that asked, like https://djp7.pythonanywhere.com
         required: true
       board:
-        description: Check it on a ULX3S 85F too (yes or no)
+        description: Check it on the Arty A7-100T too (yes or no)
         required: false
         default: 'no'
 
