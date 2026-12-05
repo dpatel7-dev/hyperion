@@ -66,7 +66,7 @@ module hyperion_tile #(
     generate
         for (r = 0; r < N; r = r + 1) begin : row
             assign a_bus[(r*(N+1))*8 +: 8] = a_edge[8*r +: 8];
-            for (c = 0; c < N; c = c + 1) begin : cell
+            for (c = 0; c < N; c = c + 1) begin : col
                 if (r == 0) begin : top
                     assign b_bus[c*8 +: 8] = b_edge[8*c +: 8];
                 end

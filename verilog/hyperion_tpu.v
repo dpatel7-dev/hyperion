@@ -21,7 +21,8 @@
 //   30 READ     mode, shift → C: 64 × int32, or 64 × int8
 //               mode bit 0: ReLU (negatives become 0)
 //               mode bit 1: int8 (round, shift right, clamp)
-//   40 STATS    multiplies, multiply-adds, last clocks, errors
+//   40 STATS    multiplies, multiply-adds, last clocks, errors,
+//               link errors (4 × 4 bytes, then 2 + 2, low first)
 //   50 LEDS     bit 7 on: show bits 5..0 on the LEDs
 //   60 ECHO     sends the payload back (1..64 bytes)
 // Status: 00 OK, E1 wrong check, E2 unknown command,
@@ -50,7 +51,9 @@ module hyperion_tpu #(
     output            computing,
     output            sending,
     output reg [15:0] errors = 0,
-    output reg [7:0]  leds = 0      // bit 7: the host wants these lights shown
+    output reg [7:0]  leds = 0,     // bit 7: the host wants these lights shown
+    // bytes the board lost or got garbled on the wire, so the host can see it in STATS
+    input      [15:0] link_errors
 );
 
     localparam AW = $clog2(KMAX);
@@ -146,6 +149,8 @@ module hyperion_tpu #(
                 4'd8, 4'd9, 4'd10, 4'd11: pbyte = last_clocks[8*pidx[1:0] +: 8];
                 4'd12: pbyte = errors[7:0];
                 4'd13: pbyte = errors[15:8];
+                4'd14: pbyte = link_errors[7:0];
+                4'd15: pbyte = link_errors[15:8];
                 default: pbyte = 8'h00;
             endcase
             C_ECHO: pbyte = echo[pidx[5:0]];
@@ -280,7 +285,7 @@ module hyperion_tpu #(
                                   tile_clear <= 1'b1; issued <= 0; clocks <= 0; state <= S_MM_CLEAR;
                               end
                     C_READ:   plen <= mode[1] ? N * N : 4 * N * N;
-                    C_STATS:  plen <= 16'd14;
+                    C_STATS:  plen <= 16'd16;
                     C_LEDS:   begin leds <= led_ask; plen <= 0; end
                     C_ECHO:   plen <= echo_n;
                     default:  plen <= 0;

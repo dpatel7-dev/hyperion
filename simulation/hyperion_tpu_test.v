@@ -29,7 +29,8 @@ module hyperion_tpu_test;
     hyperion_tpu #(.N(N), .KMAX(KMAX), .CLK_MHZ(27), .TIMEOUT(TIMEOUT)) dut (
         .clk(clk), .reset(reset), .in_byte(in_byte), .in_valid(in_valid), .in_ready(in_ready),
         .out_byte(out_byte), .out_valid(out_valid), .out_ready(out_ready),
-        .receiving(receiving), .computing(computing), .sending(sending), .errors(errors), .leds(leds));
+        .receiving(receiving), .computing(computing), .sending(sending), .errors(errors), .leds(leds),
+        .link_errors(16'd517));
 
     // ── the host's side ──
     reg [7:0]  pay [0:4095];      // payload to send
@@ -210,7 +211,9 @@ module hyperion_tpu_test;
         send(8'h40, 0); expect_status(8'h00, "STATS");
         n_err = got[12] + 256 * got[13];
         $display("    %0d multiplies, %0d multiply-adds, %0d mistakes counted", got[0], got[4] + 256 * got[5] + 65536 * got[6], n_err);
-        if (got[0] !== 3 || n_err !== 6) begin $display("  ✗ STATS should say 3 multiplies and 6 mistakes"); fails = fails + 1; end
+        if (got_n !== 16 || got[0] !== 3 || n_err !== 6 || got[14] + 256 * got[15] !== 517) begin
+            $display("  ✗ STATS should say 3 multiplies, 6 mistakes and 517 link errors"); fails = fails + 1;
+        end
 
         $display("  %0d answers, every check byte checked", checks);
         if (fails == 0) begin
