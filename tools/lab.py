@@ -234,13 +234,16 @@ def sim_test(t, n, waves='off'):
 # ── waveforms: what every signal did, over time ─────────────────────────────────────────────────────
 
 def _value(raw, width):
-    """A VCD value in a short form: 0/1/x/z for one bit, hex for clean buses, b... when bits are unknown."""
-    if width == 1 or len(raw) == 1 and raw in '01xzXZ':
-        return raw[-1].lower()
+    """A VCD value in a short form: 0/1/x/z for one bit, hex for a clean bus ('3f'),
+    'u' and the bits when some are unknown ('u10x1'), and 'x' or 'z' for a bus that's all unknown."""
     bits = raw.lower()
+    if width == 1:
+        return bits[-1]
     if set(bits) <= {'0', '1'}:
         return format(int(bits, 2), 'x')
-    return 'b' + bits
+    if set(bits) == {'x'} or set(bits) == {'z'}:
+        return bits[0]
+    return 'u' + bits
 
 
 def read_vcd(path):
@@ -289,7 +292,7 @@ def read_vcd(path):
             code, s = item
             leaf = s['name'].rsplit('.', 1)[-1].lower()
             first = 0 if re.fullmatch(r'clk|clock|clk_?i?|i_clk', leaf) else 1 if 'rst' in leaf or 'reset' in leaf else 2
-            return (s['depth'], first, s['kind'] == 'parameter', s['name'])
+            return (s['depth'], first, s['kind'] in ('parameter', 'integer'), s['name'])
         chosen = dict(sorted(sigs.items(), key=rank)[:WAVE_SIGNALS])
         changes = {c: [] for c in chosen}
         now = 0

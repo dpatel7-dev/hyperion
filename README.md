@@ -33,9 +33,10 @@ of matrix multiply → bias → activation.
 | Total MAC operations | 512 (2 layers) |
 | Neural net layers | 2 stacked |
 | FPGA usage | ~56% of Arty A7 |
-| Simulation tests | 33 |
-| Synthesis tests | 28 |
-| Total tests | **61** (GitHub runs them all on every change) |
+| Simulation tests | 34 |
+| Synthesis tests | 29 |
+| Total tests | **63** (GitHub runs them all on every change) |
+| FPGA board | Tang Nano 20K: fits, up to ~200 MHz, bitstream built on every push |
 
 ## Benchmark results
 
@@ -88,7 +89,8 @@ Hyperion Deep:   296,650 gates  (2 full layers)
 ## Key results
 
 - **296,650 logic gates** — verified by Yosys synthesis
-- **61 tests** — simulation and synthesis, run by GitHub on every change
+- **63 tests** — simulation and synthesis, run by GitHub on every change
+- **Builds for a real board** — the Tang Nano 20K, with a bitstream on every push (see [fpga/README.md](fpga/README.md))
 - **12,746×** faster than CPU at 64×64 matrix multiply
 - **512 MAC operations** per inference pass
 - **2 stacked layers** — same architecture as GPT, different scale
@@ -145,8 +147,10 @@ hyperion/
 │   └── hyperion_main_v2.ipynb
 ├── docs/                         # architecture documentation
 │   └── architecture.md
-├── run_tests.sh                  # master test suite (61 tests)
+├── fpga/tangnano20k/             # Hyperion wired to the Tang Nano 20K board
+├── run_tests.sh                  # master test suite (63 tests)
 ├── tools/lab.py                  # the Lab: runs the tests for the website and writes a report
+├── tools/board.py                # the board check: fits on a Tang Nano 20K? how fast? + the bitstream
 └── README.md
 ```
 
@@ -155,7 +159,7 @@ hyperion/
 # install dependencies
 sudo apt-get install -y iverilog yosys
 
-# run all 61 tests (simulation + synthesis)
+# run all 63 tests (simulation + synthesis)
 ./run_tests.sh all
 
 # or pick from a menu (one test at a time, just simulation, just synthesis...)
@@ -173,8 +177,10 @@ iverilog -o deep_test verilog/mac_unit.v verilog/relu_unit.v \
 The **Hyperion Lab** at https://djp7.pythonanywhere.com/hyperion/lab runs these
 same tests on GitHub's computers. Type the Lab key, pick **Every test** (or
 paste a new version of a file under **A change**), and press **Test it on
-GitHub**. A few minutes later the report shows up on the page, ready to copy.
-[docs/LAB.md](docs/LAB.md) explains how it works and how to set it up.
+GitHub**. A few minutes later the report shows up on the page, ready to copy,
+with **waveforms** of anything that failed and a **board check** (does it fit on a
+Tang Nano 20K, and how fast can it run). If your change passes, **Save to GitHub**
+turns it into a pull request. [docs/LAB.md](docs/LAB.md) explains how it all works.
 
 ## Version history
 
