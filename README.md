@@ -33,10 +33,11 @@ of matrix multiply → bias → activation.
 | Total MAC operations | 512 (2 layers) |
 | Neural net layers | 2 stacked |
 | FPGA usage | ~56% of Arty A7 |
-| Simulation tests | 34 |
-| Synthesis tests | 29 |
-| Total tests | **63** (GitHub runs them all on every change) |
-| FPGA board | Tang Nano 20K: fits, up to ~200 MHz, bitstream built on every push |
+| Simulation tests | 33 |
+| Synthesis tests | 28 |
+| Total tests | **61** (GitHub runs them all on every change) |
+| Hyperion TPU | 8×8 int8 systolic tile, 64 multiply-adds per clock, its own command set |
+| Real board | Tang Nano 20K, in [hyperion-hardware](https://github.com/dpatel7-dev/hyperion-hardware) |
 
 ## Benchmark results
 
@@ -89,8 +90,12 @@ Hyperion Deep:   296,650 gates  (2 full layers)
 ## Key results
 
 - **296,650 logic gates** — verified by Yosys synthesis
-- **63 tests** — simulation and synthesis, run by GitHub on every change
-- **Builds for a real board** — the Tang Nano 20K, with a bitstream on every push (see [fpga/README.md](fpga/README.md))
+- **61 tests** — simulation and synthesis, run by GitHub on every change
+- **Hyperion TPU** — an 8×8 systolic tile with a command processor: a computer sends matrices over a
+  serial cable, Hyperion multiplies them (64 multiply-adds every clock) and sends the answer back
+- **Builds for a real board** — the Tang Nano 20K: everything about boards lives in
+  [hyperion-hardware](https://github.com/dpatel7-dev/hyperion-hardware) (the board build, the bitstream,
+  a virtual board test, and the Python program that talks to the real board)
 - **12,746×** faster than CPU at 64×64 matrix multiply
 - **512 MAC operations** per inference pass
 - **2 stacked layers** — same architecture as GPT, different scale
@@ -129,7 +134,9 @@ hyperion/
 │   ├── hyperion_top.v            # 4×4 full chip
 │   ├── hyperion_top_8x8.v        # 8×8 full chip
 │   ├── hyperion_layer.v          # complete layer (×W+b→ReLU)
-│   └── hyperion_deep.v           # 2 stacked layers ← current
+│   ├── hyperion_deep.v           # 2 stacked layers
+│   ├── hyperion_tile.v           # 8×8 systolic tile (int8 × int8 → int32), wave-fed like a TPU
+│   └── hyperion_tpu.v            # the tile + memory + a command processor ← what goes on the board
 ├── simulation/                   # testbenches
 │   ├── mac_unit_test.v
 │   ├── systolic_test.v
@@ -142,15 +149,15 @@ hyperion/
 │   ├── hyperion_top_test.v
 │   ├── hyperion_8x8_test.v
 │   ├── hyperion_layer_test.v
-│   └── hyperion_deep_test.v
+│   ├── hyperion_deep_test.v
+│   ├── hyperion_tile_test.v      # every answer of random A × B, K = 1 to 256
+│   └── hyperion_tpu_test.v       # commands in, answers out, and every mistake a host can make
 ├── python/                       # simulation and benchmarks
 │   └── hyperion_main_v2.ipynb
 ├── docs/                         # architecture documentation
 │   └── architecture.md
-├── fpga/tangnano20k/             # Hyperion wired to the Tang Nano 20K board
-├── run_tests.sh                  # master test suite (63 tests)
+├── run_tests.sh                  # master test suite (61 tests)
 ├── tools/lab.py                  # the Lab: runs the tests for the website and writes a report
-├── tools/board.py                # the board check: fits on a Tang Nano 20K? how fast? + the bitstream
 └── README.md
 ```
 
@@ -159,7 +166,7 @@ hyperion/
 # install dependencies
 sudo apt-get install -y iverilog yosys
 
-# run all 63 tests (simulation + synthesis)
+# run all 61 tests (simulation + synthesis)
 ./run_tests.sh all
 
 # or pick from a menu (one test at a time, just simulation, just synthesis...)
@@ -178,8 +185,9 @@ The **Hyperion Lab** at https://djp7.pythonanywhere.com/hyperion/lab runs these
 same tests on GitHub's computers. Type the Lab key, pick **Every test** (or
 paste a new version of a file under **A change**), and press **Test it on
 GitHub**. A few minutes later the report shows up on the page, ready to copy,
-with **waveforms** of anything that failed and a **board check** (does it fit on a
-Tang Nano 20K, and how fast can it run). If your change passes, **Save to GitHub**
+with **waveforms** of anything that failed and a **board check** from
+[hyperion-hardware](https://github.com/dpatel7-dev/hyperion-hardware) (does it fit on a Tang Nano 20K, how
+fast can it run, and does the virtual board still answer right). If your change passes, **Save to GitHub**
 turns it into a pull request. [docs/LAB.md](docs/LAB.md) explains how it all works.
 
 ## Version history
@@ -194,10 +202,13 @@ turns it into a pull request. [docs/LAB.md](docs/LAB.md) explains how it all wor
 | v0.6 | 8×8 systolic array, 64 MAC units, full pipeline |
 | v0.7 | 16×16 array, ReLU, bias — complete layer formula |
 | v0.8 | 2 stacked layers, 512 MACs, 296,650 gates, 17/17 tests |
+| v1.9 | Transformer, GPT-2, LoRA, BF16, the Lab, the first Tang Nano 20K build |
+| v2.0 | Hyperion TPU: 8×8 wave-fed systolic tile + command processor; boards moved to hyperion-hardware |
 
 ## Next steps
 
-- [ ] Synthesize onto FPGA (Arty A7)
+- [x] Build for a real FPGA board (Tang Nano 20K, in hyperion-hardware)
+- [ ] Run the TPU on the real board, and measure it
 - [ ] Measure real clock speed and power consumption
 - [ ] Add a third layer — go deeper
 - [ ] Upgrade to BF16 precision

@@ -17,21 +17,25 @@ A job looks like this:
     {"id": "...", "which": "affected" | "all", "synth": true, "waves": "failed", "board": true,
      "note": "what I changed", "files": [{"path": "verilog/attention_unit.v", "content": "module attention_unit ..."}]}
 
-    files    new versions of Hyperion files, or brand-new files (verilog/ or simulation/ only)
+    files    new versions of Hyperion files, or brand-new files (verilog/ or simulation/ only).
+             A file with "repo": "hardware" belongs to the hyperion-hardware repo: the board check uses
+             it, these tests leave it alone.
     which    "affected": only the tests that use a changed file (the default when there are files)
              "all": every test, with the changes in place
     synth    also check that it turns into gates (yosys), not just that it simulates
     waves    "failed": record the signals of any simulation that fails, so you can see where it went wrong
              "all": record them for the first few simulations, passed or not
              "off": don't record anything
-    board    check it on a Tang Nano 20K too (tools/board.py does that, on its own GitHub machine)
+    board    check it on a Tang Nano 20K too (the hyperion-hardware repo does that, on its own GitHub machine)
     tests    just these tests, by name (as run_tests.sh lists them); [] runs none (a board check on its own)
+    ping     true: run nothing, just answer (the Lab's "check the connection": is the secret right?)
 
 While it runs, it can send what it's doing to the Lab's terminal on the website, line by line
 (--log-url, with the log key the website put in the job). The signed report at the end is what counts:
 these lines are only there so you can watch.
 
-Tests run side by side, one per processor. The board check's results join the report with
+Tests run side by side, one per processor. The board check's results (board.json, made by
+tools/board.py in github.com/dpatel7-dev/hyperion-hardware) join the report with
 "python3 tools/lab.py --merge report.json board.json --out final.json".
 
 The list of tests comes from run_tests.sh (./run_tests.sh list), so it is only ever written in one place.
@@ -567,9 +571,12 @@ def as_text(rep):
            'tools: %s · %s' % (rep['tools'].get('iverilog', '?'), rep['tools'].get('yosys', '?'))]
     if rep.get('run_url'):
         out.append('github: ' + rep['run_url'])
-    out.append('tested: ' + {'all': 'every test', 'picked': 'the tests you picked', 'none': 'no tests (a board check on its own)'}.get(
-        rep['which'], 'the tests that use the changed files')
-               + (', simulation + synthesis' if rep['synth'] else ', simulation only'))
+    if rep.get('hardware_only'):
+        out.append('tested: no chip tests (only hyperion-hardware files changed: the board check tests those)')
+    else:
+        out.append('tested: ' + {'all': 'every test', 'picked': 'the tests you picked', 'none': 'no tests (a board check on its own)'}.get(
+            rep['which'], 'the tests that use the changed files')
+                   + (', simulation + synthesis' if rep['synth'] else ', simulation only'))
     if rep.get('note'):
         out.append('note: ' + rep['note'])
     if rep['changed']:
@@ -582,7 +589,8 @@ def as_text(rep):
         if p or f:
             parts.append('%s %d/%d' % (label, p, p + f))
     out += ['', ('RESULT: all %d passed' % s['total']) if not s['failed'] and s['total'] else
-            ('RESULT: %d of %d failed' % (s['failed'], s['total'])) if s['total'] else 'RESULT: nothing ran',
+            ('RESULT: %d of %d failed' % (s['failed'], s['total'])) if s['total'] else
+            'RESULT: no chip tests needed' if rep.get('hardware_only') else 'RESULT: nothing ran',
             '  ' + ' · '.join(parts) if parts else '']
     out.append('')
     for r in rep['results']:
@@ -610,17 +618,32 @@ def as_text(rep):
                 out.append('  signals when it stopped (t=%s %s):' % (r['wave']['end'], r['wave']['timescale']))
                 out += ['    ' + line for line in final_values(r['wave'])]
     if rep.get('board'):
-        try:
-            from board import board_text
-            out += ['', board_text(rep['board'])]
-        except Exception:  # noqa: BLE001 (the board part never stops the report)
-            out += ['', str(rep['board'].get('text', ''))]
+        # the board check writes its own words (tools/board.py in the hyperion-hardware repo)
+        b = rep['board']
+        out += ['', str(b.get('text') or ('──── board check ────\nERROR: ' + str(b.get('error') or 'no results')))]
     if rep.get('diff'):
         out += ['', '──── the change ────', rep['diff']]
     return '\n'.join(out).rstrip() + '\n'
 
 
+def pong(job, run_url=''):
+    """The Lab's "check the connection": nothing runs, GitHub just answers. If the website takes this
+    answer, GitHub can reach the website and both have the same secret."""
+    now = time.strftime('%Y-%m-%d %H:%M UTC')
+    LOG('connection check: GitHub has the job, and is answering')
+    rep = {'id': job.get('id', ''), 'ping': True, 'ok': True, 'run_url': run_url, 'started': now, 'finished': now,
+           'seconds': 0, 'results': [], 'changed': [], 'which': 'none', 'synth': False, 'waves': 'off',
+           'commit': first_line(['git', 'rev-parse', '--short', 'HEAD']), 'tools': {}, 'summary': summary([])}
+    rep['text'] = ('HYPERION LAB: connection check\n'
+                   'GitHub got the job from the website, and signed this answer with HYPERION_LAB_SECRET.\n'
+                   'The website only shows answers whose signature matches its own Lab secret,\n'
+                   'so if you can read this, everything is connected. Commit %s.\n%s\n' % (rep['commit'], run_url))
+    return rep
+
+
 def lab(job, run_url=''):
+    if job.get('ping'):
+        return pong(job, run_url)
     started = time.time()
     rep = {'id': job.get('id', ''), 'note': str(job.get('note', ''))[:500], 'run_url': run_url,
            'started': time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(started)), 'results': [], 'changed': [],
@@ -628,12 +651,17 @@ def lab(job, run_url=''):
     rep['commit'] = first_line(['git', 'rev-parse', '--short', 'HEAD'])
     rep['commit_full'] = first_line(['git', 'rev-parse', 'HEAD'])
     rep['tools'] = {'iverilog': first_line(['iverilog', '-V']), 'yosys': first_line(['yosys', '-V'])}
-    files = job.get('files') or []
+    # files for the hyperion-hardware repo are the board check's business
+    every = job.get('files') or []
+    files = [f for f in every if isinstance(f, dict) and f.get('repo', 'chip') in ('chip', '', None)]
     names = job.get('tests') if isinstance(job.get('tests'), list) else None
     if names is not None:
         rep['which'] = 'picked' if names else 'none'
     else:
-        rep['which'] = 'all' if not files else ('all' if job.get('which') == 'all' else 'affected')
+        rep['which'] = 'all' if not every else ('all' if job.get('which') == 'all' else 'affected')
+        rep['hardware_only'] = bool(every) and not files and rep['which'] == 'affected'
+        if rep['hardware_only']:
+            LOG('only hyperion-hardware files changed: the board check tests those')
     try:
         rep['changed'] = apply_files(files)
         rep['diff'] = diff_of(rep['changed'])
@@ -694,7 +722,7 @@ def lab(job, run_url=''):
     rep['finished'] = time.strftime('%Y-%m-%d %H:%M UTC')
     rep['seconds'] = round(time.time() - started, 1)
     rep['summary'] = summary(rep['results'])
-    rep['ok'] = not rep.get('error') and rep['summary']['failed'] == 0 and rep['summary']['total'] > 0
+    rep['ok'] = not rep.get('error') and rep['summary']['failed'] == 0 and (rep['summary']['total'] > 0 or bool(rep.get('hardware_only')))
     rep['text'] = as_text(rep)
     fit_report(rep)
     s = rep['summary']
@@ -740,8 +768,7 @@ def merge(report_path, board_path):
     if rep.get('summary') and rep.get('results') is not None and rep.get('tools'):
         rep['text'] = as_text(rep)
     else:
-        from board import board_text
-        rep['text'] = rep.get('text', '') + '\n' + board_text(board) + '\n'
+        rep['text'] = rep.get('text', '') + '\n' + str(board.get('text') or board.get('error') or '') + '\n'
     fit_report(rep)
     while len(json.dumps(rep)) > REPORT_MAX and board.get('parts'):
         board['parts'] = board['parts'][:len(board['parts']) // 2]
@@ -780,9 +807,16 @@ def selftest():
     nothing = lab({'tests': [], 'synth': False})
     if nothing['results'] or nothing['which'] != 'none':
         problems_found.append('an empty test list still ran tests')
-    tang = [t for t in tests if 'Tang Nano 20K' in t['name']]
-    if tang:
-        r = sim_test(tang[0], 900, 'all')
+    p = lab({'ping': True, 'id': 'selftest'})
+    print('%s connection check answers without running anything' % ('✓' if p.get('ping') and p['ok'] and not p['results'] else '✗'))
+    if not (p.get('ping') and p['ok'] and not p['results']):
+        problems_found.append('a connection check (ping) ran tests or failed')
+    hw = lab({'files': [{'repo': 'hardware', 'path': 'rtl/hb_uart.v', 'content': 'module x; endmodule'}], 'synth': False})
+    if hw['changed'] or hw.get('error'):
+        problems_found.append('a hardware file was put into this repo: %s' % (hw.get('error') or hw['changed']))
+    tile = [t for t in tests if t['name'].startswith('Hyperion tile')]
+    if tile:
+        r = sim_test(tile[0], 900, 'all')
         print('%s %s%s' % ('✓' if r['ok'] else '✗', r['name'], '' if r['ok'] else ' — ' + r['why']))
         if not r['ok']:
             problems_found.append(r['name'] + ': ' + r['why'] + '\n' + r['tail'])
@@ -790,7 +824,7 @@ def selftest():
         names = [s['name'] for s in w.get('signals', [])]
         print('  waveform: %d signals, %s' % (len(names), ', '.join(names[:6])))
         if not any(s.get('clock') for s in w.get('signals', [])):
-            problems_found.append('the Tang Nano 20K waveform has no clock in it')
+            problems_found.append('the Hyperion tile waveform has no clock in it')
     work = tempfile.mkdtemp(prefix='hyperion_selftest_')
     try:
         tb = os.path.join(work, 'lab_selftest.v')

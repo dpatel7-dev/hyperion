@@ -1,6 +1,6 @@
 #!/bin/bash
 # ═════════════════════════════════════════════════════
-# HYPERION TEST SUITE — v1.9
+# HYPERION TEST SUITE — v2.0
 #
 # Usage:
 #   ./run_tests.sh          menu
@@ -92,10 +92,9 @@ TESTS=(
 "LoRA unit                     | verilog/lora_unit.v simulation/lora_test.v | Hyperion LoRA unit working | lora_unit"
 "Adaptive precision controller | verilog/adaptive_precision_ctrl.v simulation/adaptive_ctrl_test.v | Hyperion adaptive precision controller working | adaptive_precision_ctrl"
 
-"# FPGA boards (Arty A7-35T, Tang Nano 20K)"
-"UART                          | verilog/uart.v simulation/uart_test.v | UART loopback works | uart"
-"FPGA top-level wrapper        | verilog/uart.v verilog/hyperion_fpga_top.v simulation/fpga_top_test.v | Hyperion FPGA core working | hyperion_fpga_top"
-"Tang Nano 20K board          | verilog/uart.v verilog/hyperion_fpga_top.v fpga/tangnano20k/hyperion_tangnano20k.v simulation/tangnano20k_test.v | Hyperion on a Tang Nano 20K: working | hyperion_tangnano20k"
+"# Hyperion TPU (the board runs this: see github.com/dpatel7-dev/hyperion-hardware)"
+"Hyperion tile — 8×8 systolic  | verilog/hyperion_tile.v simulation/hyperion_tile_test.v | Hyperion tile working! | hyperion_tile"
+"Hyperion TPU — commands, answers | verilog/hyperion_tile.v verilog/hyperion_tpu.v simulation/hyperion_tpu_test.v | Hyperion TPU working! | hyperion_tpu"
 )
 
 # ═════════════════════════════════════════════════════
@@ -309,7 +308,7 @@ print_results() {
     echo -e "  ${DIM}  Time         ${NC}${WHITE}${ELAPSED}s${NC}"
     echo ""
     echo -e "  ${DIM}$(printf '─%.0s' {1..60})${NC}"
-    echo -e "  ${DIM}  Hyperion v1.9  ·  $SIM_TOTAL sim / $SYN_TOTAL synth  ·  MHA · LoRA · BF16 · FPGA${NC}"
+    echo -e "  ${DIM}  Hyperion v2.0  ·  $SIM_TOTAL sim / $SYN_TOTAL synth  ·  MHA · LoRA · BF16 · TPU${NC}"
     echo -e "  ${DIM}$(printf '─%.0s' {1..60})${NC}"
     echo ""
     # exit code 1 when anything failed, so scripts and CI can tell
@@ -329,7 +328,7 @@ echo "  ██╔══██║  ╚██╔╝  ██╔═══╝ ██�
 echo "  ██║  ██║   ██║   ██║     ███████╗██║  ██║██║╚██████╔╝██║ ╚████║"
 echo "  ╚═╝  ╚═╝   ╚═╝   ╚═╝     ╚══════╝╚═╝  ╚═╝╚═╝ ╚═════╝ ╚═╝  ╚═══╝"
 echo -e "${NC}"
-echo -e "  ${DIM}AI Accelerator Chip  ·  Test Suite v1.9  ·  $(date '+%Y-%m-%d %H:%M')${NC}"
+echo -e "  ${DIM}AI Accelerator Chip  ·  Test Suite v2.0  ·  $(date '+%Y-%m-%d %H:%M')${NC}"
 echo ""
 echo -e "  ${DIM}$(printf '═%.0s' {1..60})${NC}"
 echo -e "  ${WHITE}${BOLD}  Modules: $MOD_TOTAL   ·   $SIM_TOTAL simulation   ·   $SYN_TOTAL synthesis${NC}"
