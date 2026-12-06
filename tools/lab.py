@@ -588,10 +588,15 @@ def as_text(rep):
         p, f = s['%s_pass' % kind], s['%s_fail' % kind]
         if p or f:
             parts.append('%s %d/%d' % (label, p, p + f))
-    out += ['', ('RESULT: all %d passed' % s['total']) if not s['failed'] and s['total'] else
-            ('RESULT: %d of %d failed' % (s['failed'], s['total'])) if s['total'] else
-            'RESULT: no chip tests needed' if rep.get('hardware_only') else 'RESULT: nothing ran',
-            '  ' + ' · '.join(parts) if parts else '']
+    if s['total']:
+        result = ('RESULT: all %d passed' % s['total']) if not s['failed'] else 'RESULT: %d of %d failed' % (s['failed'], s['total'])
+    elif rep.get('board'):
+        result = 'RESULT: ' + board_result(rep['board'])
+    elif rep.get('hardware_only'):
+        result = 'RESULT: no chip tests needed'
+    else:
+        result = 'RESULT: nothing ran'
+    out += ['', result, '  ' + ' · '.join(parts) if parts else '']
     out.append('')
     for r in rep['results']:
         mark = '✓' if r['ok'] else '✗'
@@ -624,6 +629,16 @@ def as_text(rep):
     if rep.get('diff'):
         out += ['', '──── the change ────', rep['diff']]
     return '\n'.join(out).rstrip() + '\n'
+
+
+def board_result(b):
+    """One line for a run with no chip tests: how the board check went."""
+    if b.get('error'):
+        return 'the board check didn\'t finish'
+    scenarios = (b.get('virtual') or {}).get('scenarios') or []
+    passed = sum(1 for x in scenarios if x.get('ok'))
+    said = ' (the virtual board: %d of %d scenarios passed)' % (passed, len(scenarios)) if scenarios else ''
+    return ('the board check passed' if b.get('ok') else 'the board check found a problem') + said
 
 
 def pong(job, run_url=''):
