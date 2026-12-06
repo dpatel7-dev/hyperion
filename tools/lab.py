@@ -26,7 +26,7 @@ A job looks like this:
     waves    "failed": record the signals of any simulation that fails, so you can see where it went wrong
              "all": record them for the first few simulations, passed or not
              "off": don't record anything
-    board    check it on a ULX3S 85F too (the hyperion-hardware repo does that, on its own GitHub machine)
+    board    check it on the Arty A7-100T too (the hyperion-hardware repo does that, on its own GitHub machine)
     tests    just these tests, by name (as run_tests.sh lists them); [] runs none (a board check on its own)
     ping     true: run nothing, just answer (the Lab's "check the connection": is the secret right?)
 

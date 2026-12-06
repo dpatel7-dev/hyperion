@@ -29,7 +29,7 @@ cut into the border, keys along the bottom) sitting on the DiceOS page's paper.
 | `test all` | every test, with your changes in place |
 | `test tpu`, `test bf16 lora` | the tests whose names match |
 | `test file` | the tests that use the file you have open |
-| `board` | the board check: a real ULX3S 85F build, the Arty A7-100T fit, and the virtual board |
+| `board` | the board check: the Arty A7-100T fit, each part's fit, and the virtual board |
 | `ping` | check the connection: does GitHub have this website's Lab secret? (about a minute) |
 | `stop` | stop the run that's going (on GitHub too) |
 | `doctor` | everything the Lab knows about itself, and what to fix |
@@ -51,9 +51,9 @@ Flags work with `test`: `--board`, `--no-board`, `--waves all`, `--no-synth`. `.
 On its own GitHub computer, at the same time as the tests, the
 [hyperion-hardware](https://github.com/dpatel7-dev/hyperion-hardware) repo checks the board:
 
-- **The real build.** Hyperion's TPU, as a 16×16 tile, synthesized, placed and routed for a **ULX3S 85F**
-  (Lattice ECP5) with the real pins: does it fit, can it run at 50 MHz, and the **bitstream** (the file you
-  load onto the board). Each part's fit is estimated too, and so is the whole board on an **Arty A7-100T**.
+- **The Arty A7-100T fit.** Hyperion's whole board, as a 16×16 tile at 100 MHz, synthesized for the Arty's
+  AMD Artix-7: how much of the chip it needs (logic, flip-flops, block RAM, DSP48 multipliers). Each part's
+  fit is estimated too. (GitHub's own Tests run also places and routes it on a real chip with open tools.)
 - **The virtual board.** The board in simulation, with the real world around it: power coming on, a
   computer whose clock runs 3.5% fast or slow, noise on the wire, the reset button pressed in the middle of
   a command (it bounces), a program that stops halfway, commands sent faster than Hyperion can answer, the

@@ -37,7 +37,7 @@ of matrix multiply → bias → activation.
 | Synthesis tests | 28 |
 | Total tests | **61** (GitHub runs them all on every change) |
 | Hyperion TPU | 8×8 int8 systolic tile, 64 multiply-adds per clock, its own command set |
-| Real board | ULX3S 85F (and Arty A7-100T), in [hyperion-hardware](https://github.com/dpatel7-dev/hyperion-hardware) |
+| Real board | Arty A7-100T, with a Jetson Orin Nano as its helper, in [hyperion-hardware](https://github.com/dpatel7-dev/hyperion-hardware) |
 
 ## Benchmark results
 
@@ -93,7 +93,7 @@ Hyperion Deep:   296,650 gates  (2 full layers)
 - **61 tests** — simulation and synthesis, run by GitHub on every change
 - **Hyperion TPU** — an 8×8 systolic tile with a command processor: a computer sends matrices over a
   serial cable, Hyperion multiplies them (64 multiply-adds every clock) and sends the answer back
-- **Builds for a real board** — a ULX3S 85F (16×16 tile, 50 MHz), and an Arty A7-100T: everything about boards lives in
+- **Builds for a real board** — an Arty A7-100T (16×16 tile, 100 MHz): everything about boards lives in
   [hyperion-hardware](https://github.com/dpatel7-dev/hyperion-hardware) (the board build, the bitstream,
   a virtual board test, and the Python program that talks to the real board)
 - **12,746×** faster than CPU at 64×64 matrix multiply
@@ -186,7 +186,7 @@ same tests on GitHub's computers. Type the Lab key, pick **Every test** (or
 paste a new version of a file under **A change**), and press **Test it on
 GitHub**. A few minutes later the report shows up on the page, ready to copy,
 with **waveforms** of anything that failed and a **board check** from
-[hyperion-hardware](https://github.com/dpatel7-dev/hyperion-hardware) (does it fit on a ULX3S 85F, how
+[hyperion-hardware](https://github.com/dpatel7-dev/hyperion-hardware) (does it fit on an Arty A7-100T, how
 fast can it run, and does the virtual board still answer right). If your change passes, **Save to GitHub**
 turns it into a pull request. [docs/LAB.md](docs/LAB.md) explains how it all works.
 
@@ -207,7 +207,7 @@ turns it into a pull request. [docs/LAB.md](docs/LAB.md) explains how it all wor
 
 ## Next steps
 
-- [x] Build for a real FPGA board (ULX3S 85F and Arty A7-100T, in hyperion-hardware; the Tang Nano 20K came first)
+- [x] Build for a real FPGA board (the Arty A7-100T, in hyperion-hardware; the Tang Nano 20K came first)
 - [ ] Run the TPU on the real board, and measure it
 - [ ] Measure real clock speed and power consumption
 - [ ] Add a third layer — go deeper

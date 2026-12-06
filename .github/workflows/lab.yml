@@ -5,7 +5,7 @@
 #              that GitHub can reach the website and that both have the same secret, in about a minute.
 #   2. "board" (if you ticked the board check) runs the board check from the hyperion-hardware repo
 #              (github.com/dpatel7-dev/hyperion-hardware), on its own machine, at the same time: Hyperion
-#              built for a ULX3S 85F with the real pins, the Arty A7-100T fit, the virtual board test, and the bitstream.
+#              checked to fit an Arty A7-100T, and the virtual board test.
 #              Neither of these ever sees a secret, because they run code someone pasted. While they work,
 #              they send what they're doing to the Lab's terminal on the website (with a log key the
 #              website gave them in the job: it can only add lines to that run's terminal, nothing else).
@@ -25,7 +25,7 @@ on:
         description: The website that asked, like https://djp7.pythonanywhere.com
         required: true
       board:
-        description: Check it on a ULX3S 85F too (yes or no)
+        description: Check it on the Arty A7-100T too (yes or no)
         required: false
         default: 'no'
 
