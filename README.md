@@ -3,11 +3,29 @@
 ![Language](https://img.shields.io/badge/language-Verilog-blue)
 ![Status](https://img.shields.io/badge/status-active-brightgreen)
 ![Age](https://img.shields.io/badge/built%20at%20age-12-purple)
-![Gates](https://img.shields.io/badge/logic%20gates-664%2C775-orange)
+![Gates](https://img.shields.io/badge/largest%20design-664%2C775%20gates-orange)
 ![Tests](https://github.com/dpatel7-dev/hyperion/actions/workflows/tests.yml/badge.svg)
 
 > A fully functional 2-layer deep AI accelerator chip designed
-> from scratch in Verilog, Built at age 12 with way to much free time :)
+> from scratch in Verilog, built at age 12 with way too much free time :)
+
+**Try it:** [watch Hermes land ships and Orion plan a crew's day](https://huggingface.co/spaces/dpateldev7/hyperion),
+live in your browser, with every multiply done in Hyperion's int8 maths.
+
+## The models that run on Hyperion
+
+Hyperion has its own family of models, trained to run in its int8 maths (int8 in, 32-bit sums):
+
+| Model | What it does | Code |
+|---|---|---|
+| **Hermes** | Fast decisions: a home's heating, a battery, a car's charging, a robot in a crowd, a landing | [hermes](https://github.com/dpatel7-dev/hermes) |
+| **Orion** | Logistics: delivery routes, and who does which job in a crew's day | [orion](https://github.com/dpatel7-dev/orion) |
+| **Kepler** | Numbers: exact sums on a table or a company's books, and trading | [kepler](https://github.com/dpatel7-dev/kepler) |
+| **Phaethon** | The one you talk to: it thinks, and uses the others as tools | [phaethon](https://github.com/dpatel7-dev/phaethon) |
+
+The trained models are on Hugging Face: [Hyperion-Aether](https://huggingface.co/dpateldev7/hyperion-aether) (the
+newest line), [Phaethon-Aether](https://huggingface.co/dpateldev7/phaethon-aether) and
+[Hyperion-Primal](https://huggingface.co/dpateldev7/hyperion-primal) (the first).
 
 ## What is Hyperion?
 
@@ -27,7 +45,8 @@ of matrix multiply → bias → activation.
 
 | Metric | Value |
 |--------|-------|
-| Logic gates (total) | **296,650** |
+| Logic gates, 2-layer Hyperion Deep | **296,650** |
+| Logic gates, 32×32 layer (the largest design) | 664,775 |
 | Flip flops | 8,196 |
 | MAC units per layer | 256 (16×16 array) |
 | Total MAC operations | 512 (2 layers) |
@@ -39,15 +58,15 @@ of matrix multiply → bias → activation.
 | Hyperion TPU | 8×8 int8 systolic tile, 64 multiply-adds per clock, its own command set |
 | Real board | Arty A7-100T, with a Jetson Orin Nano as its helper, in [hyperion-hardware](https://github.com/dpatel7-dev/hyperion-hardware) |
 
-## Benchmark results
+## Speed
 
-| Matrix size | CPU time | Hyperion time | Speedup |
-|-------------|----------|---------------|---------|
-| 4×4 | 0.40ms | 0.0069ms | 58× |
-| 8×8 | 1.98ms | 0.0051ms | 389× |
-| 16×16 | 25.61ms | 0.1287ms | 199× |
-| 32×32 | 93.94ms | 0.0083ms | 11,289× |
-| 64×64 | 289.30ms | 0.0227ms | **12,746×** |
+| | |
+|---|---|
+| 8×8 TPU tile | 64 int8 multiply-adds every clock |
+| 16×16 tile on the Arty A7-100T, at 100 MHz | up to 25.6 billion int8 multiply-adds a second (by design) |
+
+These are what the design does on paper. Measuring the TPU on the real board is the next step (see below). An
+earlier notebook compared a Python loop with NumPy, which doesn't measure Hyperion, so those numbers are gone.
 
 ## Architecture
 ```
@@ -96,9 +115,9 @@ Hyperion Deep:   296,650 gates  (2 full layers)
 - **Builds for a real board** — an Arty A7-100T (16×16 tile, 100 MHz): everything about boards lives in
   [hyperion-hardware](https://github.com/dpatel7-dev/hyperion-hardware) (the board build, the bitstream,
   a virtual board test, and the Python program that talks to the real board)
-- **12,746×** faster than CPU at 64×64 matrix multiply
+- **Up to 25.6 billion** int8 multiply-adds a second on the Arty A7-100T (16×16 tile at 100 MHz, by design)
 - **512 MAC operations** per inference pass
-- **2 stacked layers** — same architecture as GPT, different scale
+- **2 stacked layers** — a complete deep network on the chip
 - **100% improvement** solving XOR in Python simulation
 - **0.0001 final loss** — four perfect predictions
 - **Complete layer formula** — `input × weight + bias → ReLU`
